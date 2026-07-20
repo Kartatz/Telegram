@@ -137,24 +137,31 @@ ConnectionsManager::~ConnectionsManager() {
     pthread_mutex_destroy(&mutex);
 }
 
+template<int32_t N>
+static ConnectionsManager &getStaticInstance() {
+    static ConnectionsManager instance(N);
+    return instance;
+}
+
 ConnectionsManager& ConnectionsManager::getInstance(int32_t instanceNum) {
     switch (instanceNum) {
-        case 0:
-            static ConnectionsManager instance0(0);
-            return instance0;
-        case 1:
-            static ConnectionsManager instance1(1);
-            return instance1;
-        case 2:
-            static ConnectionsManager instance2(2);
-            return instance2;
-        case 3:
-            static ConnectionsManager instance3(3);
-            return instance3;
-        case 4:
-        default:
-            static ConnectionsManager instance4(4);
-            return instance4;
+        case 0: return getStaticInstance<0>();
+        case 1: return getStaticInstance<1>();
+        case 2: return getStaticInstance<2>();
+        case 3: return getStaticInstance<3>();
+        case 4: return getStaticInstance<4>();
+        case 5: return getStaticInstance<5>();
+        case 6: return getStaticInstance<6>();
+        case 7: return getStaticInstance<7>();
+        case 8: return getStaticInstance<8>();
+        case 9: return getStaticInstance<9>();
+        case 10: return getStaticInstance<10>();
+        case 11: return getStaticInstance<11>();
+        case 12: return getStaticInstance<12>();
+        case 13: return getStaticInstance<13>();
+        case 14: return getStaticInstance<14>();
+        case 15:
+        default: return getStaticInstance<15>();
     }
 }
 
