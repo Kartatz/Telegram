@@ -635,6 +635,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private int numberSectionRow;
     private int numberRow;
     public int birthdayRow;
+    public int idRow; // [TF] user/chat ID
+    public int geoRow; // [TF] user/chat DC geo
     private int setUsernameRow;
     private int bioRow;
     private int phoneSuggestionSectionRow;
@@ -5082,6 +5084,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 Bundle args = new Bundle();
                 args.putLong("chat_id", userInfo.personal_channel_id);
                 presentFragment(new ChatActivity(args));
+            } else if (position == idRow) {
+                copyIdRow();
             } else if (position == birthdayRow) {
                 if (birthdayEffect != null && birthdayEffect.start()) {
                     return;
@@ -5460,6 +5464,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         participant = visibleChatParticipants.get(position - membersStartRow);
                     }
                     return onMemberClick(participant, true, view);
+                } else if (position == idRow) {
+                    copyIdRow();
+                    return true;
                 } else if (position == birthdayRow) {
                     if (editRow(view, position)) return true;
                     if (userInfo == null) return false;
@@ -7154,6 +7161,58 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             }
         }
         AndroidUtilities.updateViewVisibilityAnimated(ttlIconView, visible, 0.8f, fragmentOpened);
+    }
+
+    // [TF] ID / Geo rows
+    private static String getDcLocation(int dc) {
+        if (dc == 1 || dc == 3) {
+            return "America";
+        } else if (dc == 2 || dc == 4) {
+            return "Europe";
+        } else if (dc == 5) {
+            return "Asia";
+        }
+        return null;
+    }
+
+    private boolean isDisplayExtraProfileInfoEnabled() {
+        return ApplicationLoader.applicationContext.getSharedPreferences("mainconfig", Activity.MODE_PRIVATE).getBoolean("displayExtraProfileInformation", false);
+    }
+
+    private long getIdRowId() {
+        if (userId != 0) {
+            return userId;
+        } else if (chatId != 0) {
+            return chatId;
+        }
+        return 0;
+    }
+
+    private String getIdRowText() {
+        return String.valueOf(getIdRowId());
+    }
+
+    private String getGeoRowText() {
+        int dc = 0;
+        if (userId != 0) {
+            final TLRPC.User user = getMessagesController().getUser(userId);
+            if (user != null) {
+                dc = user.photo != null && user.photo.dc_id != 0 ? user.photo.dc_id : UserObject.isUserSelf(user) ? getConnectionsManager().getCurrentDatacenterId() : 0;
+            }
+        } else if (chatInfo != null) {
+            dc = chatInfo.stats_dc;
+        }
+        final String location = getDcLocation(dc);
+        return location != null ? location : LocaleController.getString(R.string.NumberUnknown);
+    }
+
+    private void copyIdRow() {
+        final long id = getIdRowId();
+        if (id == 0) {
+            return;
+        }
+        AndroidUtilities.addToClipboard(String.valueOf(id));
+        BulletinFactory.of(ProfileActivity.this).createCopyBulletin(LocaleController.formatString(R.string.TextCopied)).show();
     }
 
     public long getDialogId() {
@@ -11500,6 +11559,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         numberSectionRow = -1;
         numberRow = -1;
         birthdayRow = -1;
+        idRow = -1;
+        geoRow = -1;
         setUsernameRow = -1;
         bioRow = -1;
         channelRow = -1;
@@ -11776,6 +11837,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         noteRow = rowCount++;
                     }
                 }
+                if (isDisplayExtraProfileInfoEnabled()) {
+                    idRow = rowCount++;
+                    geoRow = rowCount++;
+                }
                 if (actionsView == null && userId != getUserConfig().getClientUserId()) {
                     notificationsRow = rowCount++;
                 }
@@ -11925,6 +11990,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 if (ChatObject.isPublic(currentChat)) {
                     usernameRow = rowCount++;
                 }
+            }
+            if (isDisplayExtraProfileInfoEnabled()) {
+                idRow = rowCount++;
+                geoRow = rowCount++;
             }
             if (emptyRow < 0 && emptyRow2 < 0) {
                 if (hasMusic || hasBalance || peerColor != null || actionsView == null) {
@@ -14348,6 +14417,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
                             containsGift = !myProfile && today && !getMessagesController().premiumPurchaseBlocked();
                         }
+                    } else if (position == idRow) {
+                        detailCell.setTextAndValue(getIdRowText(), "ID", false);
+                    } else if (position == geoRow) {
+                        detailCell.setTextAndValue(getGeoRowText(), "Geo", false);
                     } else if (position == phoneRow) {
                         String text;
                         TLRPC.User user = getMessagesController().getUser(userId);
@@ -15183,7 +15256,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         position == faqRow || position == policyRow || position == sendLogsRow || position == sendLastLogsRow ||
                         position == clearLogsRow || position == switchBackendRow || position == setAvatarRow ||
                         position == addToGroupButtonRow || position == premiumRow || position == premiumGiftingRow ||
-                        position == businessRow || position == liteModeRow || position == birthdayRow || position == channelRow ||
+                        position == businessRow || position == liteModeRow || position == birthdayRow || position == idRow || position == geoRow || position == channelRow ||
                         position == starsRow || position == tonRow || position == linkedCommunityRow;
             }
             if (holder.itemView instanceof UserCell) {
@@ -15212,7 +15285,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             if (position == infoHeaderRow || position == membersHeaderRow || position == settingsSectionRow2 ||
                     position == numberSectionRow || position == helpHeaderRow || position == debugHeaderRow || position == botPermissionsHeader) {
                 return VIEW_TYPE_HEADER;
-            } else if (position == phoneRow || position == locationRow || position == numberRow || position == birthdayRow) {
+            } else if (position == phoneRow || position == locationRow || position == numberRow || position == birthdayRow || position == idRow || position == geoRow) {
                 return VIEW_TYPE_TEXT_DETAIL;
             } else if (position == usernameRow || position == setUsernameRow) {
                 return VIEW_TYPE_TEXT_DETAIL_MULTILINE;
@@ -16622,6 +16695,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             put(++pointer, bizHoursRow, sparseIntArray);
             put(++pointer, bizLocationRow, sparseIntArray);
             put(++pointer, birthdayRow, sparseIntArray);
+            put(++pointer, idRow, sparseIntArray);
+            put(++pointer, geoRow, sparseIntArray);
             put(++pointer, channelRow, sparseIntArray);
             put(++pointer, botStarsBalanceRow, sparseIntArray);
             put(++pointer, botTonBalanceRow, sparseIntArray);
