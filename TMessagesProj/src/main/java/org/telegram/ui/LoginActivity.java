@@ -99,14 +99,6 @@ import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.ColorUtils;
 
-import com.google.android.gms.auth.api.signin.GoogleSignIn;
-import com.google.android.gms.auth.api.signin.GoogleSignInAccount;
-import com.google.android.gms.auth.api.signin.GoogleSignInClient;
-import com.google.android.gms.auth.api.signin.GoogleSignInOptions;
-import com.google.android.gms.common.api.ApiException;
-import com.google.android.gms.tasks.CancellationTokenSource;
-import com.google.android.gms.tasks.Task;
-import com.google.firebase.pnv.VerificationSupportResult;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -122,7 +114,6 @@ import org.telegram.messenger.CallReceiver;
 import org.telegram.messenger.ContactsController;
 import org.telegram.messenger.Emoji;
 import org.telegram.messenger.FileLog;
-import org.telegram.messenger.FirebasePhoneNumberVerificationHelper;
 import org.telegram.messenger.ImageLocation;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MediaDataController;
@@ -1835,10 +1826,8 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                 params.putString("prefix", res.type.prefix);
                 setPage(VIEW_CODE_MISSED_CALL, animate, params, false);
             } else if (res.type instanceof TLRPC.TL_auth_sentCodeTypeSetUpEmailRequired) {
-                params.putBoolean("googleSignInAllowed", res.type.google_signin_allowed);
                 setPage(VIEW_ADD_EMAIL, animate, params, false);
             } else if (res.type instanceof TLRPC.TL_auth_sentCodeTypeEmailCode) {
-                params.putBoolean("googleSignInAllowed", res.type.google_signin_allowed);
                 params.putString("emailPattern", res.type.email_pattern);
                 params.putInt("length", res.type.length);
                 params.putInt("nextPhoneLoginDate", res.type.next_phone_login_date);
@@ -3299,7 +3288,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                     }
                 }
                 if (activityMode == MODE_LOGIN) {
-                    requestFpnv();
+                    requestPasskey(false);
                 }
             }, SHOW_DELAY);
         }
@@ -3311,176 +3300,6 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                 cancelRequestingPasskey.run();
                 cancelRequestingPasskey = null;
             }
-            fpnvDestroyed = true;
-            if (waitingConfigForFpnv) {
-                waitingConfigForFpnv = false;
-                NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.configLoaded);
-            }
-            if (fpnvCancellationTokenSource != null) {
-                fpnvCancellationTokenSource.cancel();
-                fpnvCancellationTokenSource = null;
-            }
-            if (fpnvProgressDialog != null) {
-                fpnvProgressDialog.dismiss();
-                fpnvProgressDialog = null;
-            }
-            if (fpnvConsentDialog != null) {
-                fpnvConsentDialog.dismiss();
-                fpnvConsentDialog = null;
-            }
-        }
-
-        private boolean requestedFpnv;
-        private boolean waitingConfigForFpnv;
-        private boolean fpnvDestroyed;
-        private CancellationTokenSource fpnvCancellationTokenSource;
-        private AlertDialog fpnvProgressDialog;
-        private AlertDialog fpnvConsentDialog;
-
-        // Automatic sign-in on the phone page: Firebase PNV when the server allows it,
-        // the SIM supports it and the user agrees; otherwise (or when it fails) a passkey.
-        private void requestFpnv() {
-            if (activityMode != MODE_LOGIN || requestedFpnv || fpnvDestroyed) {
-                return;
-            }
-            final MessagesController messagesController = MessagesController.getInstance(currentAccount);
-            if (!messagesController.remoteConfigLoaded) {
-                if (!waitingConfigForFpnv) {
-                    waitingConfigForFpnv = true;
-                    NotificationCenter.getInstance(currentAccount).addObserver(this, NotificationCenter.configLoaded);
-                    ConnectionsManager.getInstance(currentAccount).updateDcSettings();
-                }
-                return;
-            }
-
-            requestedFpnv = true;
-            if (!BuildVars.SUPPORTS_FPNV || !messagesController.fpnvAllowed) {
-                requestPasskey(false);
-                return;
-            }
-            FirebasePhoneNumberVerificationHelper.getVerificationSupportInfo(results -> {
-                if (!canStartAutoLogin()) {
-                    return;
-                }
-                if (results != null && !results.isEmpty()) {
-                    showFpnvConsent(results.get(0));
-                } else {
-                    requestPasskey(false);
-                }
-            });
-        }
-
-        // The system sheet opens only after the user agrees here; declining falls back to a passkey.
-        private void showFpnvConsent(VerificationSupportResult verificationSupportResult) {
-            final Context context = getContext();
-            final FirebasePhoneNumberVerificationHelper.SimInfo sim = FirebasePhoneNumberVerificationHelper.getSimInfo(context, verificationSupportResult);
-
-            final TableView tableView = new TableView(context, resourceProvider);
-            if (sim.carrierName != null) {
-                tableView.addRow(getString(R.string.FpnvConsentCarrier), sim.carrierName);
-            }
-            if (sim.slot >= 0) {
-                tableView.addRow(getString(R.string.FpnvConsentSimSlot), formatString(R.string.FpnvConsentSimSlotValue, sim.slot + 1));
-            }
-            if (sim.phoneNumber != null) {
-                tableView.addRow(getString(R.string.FpnvConsentPhoneNumber), sim.phoneNumber.startsWith("+") ? PhoneFormat.getInstance().format(sim.phoneNumber) : sim.phoneNumber);
-            }
-            final FrameLayout tableContainer = new FrameLayout(context);
-            tableContainer.addView(tableView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.FILL_HORIZONTAL, 24, 4, 24, 4));
-
-            final boolean[] confirmed = new boolean[1];
-            final AlertDialog.Builder builder = new AlertDialog.Builder(context, resourceProvider);
-            builder.setTitle(getString(R.string.FpnvConsentTitle));
-            builder.setMessage(getString(R.string.FpnvConsentText));
-            builder.setView(tableContainer);
-            builder.setPositiveButton(getString(R.string.FpnvConsentContinue), (d, which) -> {
-                confirmed[0] = true;
-                if (canStartAutoLogin()) {
-                    requestLoginViaFirebasePhoneNumberVerification();
-                }
-            });
-            builder.setNegativeButton(getString(R.string.Cancel), null);
-            final AlertDialog dialog = builder.create();
-            dialog.setOnDismissListener(d -> {
-                if (fpnvConsentDialog == dialog) {
-                    fpnvConsentDialog = null;
-                }
-                if (!confirmed[0] && canStartAutoLogin()) {
-                    requestPasskey(false);
-                }
-            });
-            fpnvConsentDialog = dialog;
-            dialog.show();
-        }
-
-        private boolean canStartAutoLogin() {
-            final Activity activity = getParentActivity();
-            return !fpnvDestroyed && !nextPressed && currentViewNum == VIEW_PHONE_INPUT && activity != null && !activity.isFinishing();
-        }
-
-        private void requestLoginViaFirebasePhoneNumberVerification() {
-            final Executor executor = AndroidUtilities::runOnUIThread;
-            final CancellationTokenSource cancellationTokenSource = new CancellationTokenSource();
-            fpnvCancellationTokenSource = cancellationTokenSource;
-
-            FirebasePhoneNumberVerificationHelper.loginViaFirebasePhoneNumberVerification(
-                getContext(), currentAccount, cancellationTokenSource.getToken(), () -> {
-                    if (!canStartAutoLogin()) {
-                        return;
-                    }
-                    final AlertDialog progressDialog = new AlertDialog(getContext(), AlertDialog.ALERT_TYPE_SPINNER);
-                    progressDialog.setOnCancelListener(d -> cancellationTokenSource.cancel());
-                    progressDialog.show();
-                    fpnvProgressDialog = progressDialog;
-                })
-                    .addOnCompleteListener(executor, r -> {
-                        if (fpnvProgressDialog != null) {
-                            fpnvProgressDialog.dismiss();
-                            fpnvProgressDialog = null;
-                        }
-                        if (fpnvCancellationTokenSource == cancellationTokenSource) {
-                            fpnvCancellationTokenSource = null;
-                        }
-                    })
-                    .addOnSuccessListener(executor, authAuthorization -> {
-                        if (fpnvDestroyed) {
-                            return;
-                        }
-                        if (authAuthorization instanceof TLRPC.TL_auth_authorizationSignUpRequired) {
-                            final TLRPC.TL_auth_authorizationSignUpRequired authorization =
-                                (TLRPC.TL_auth_authorizationSignUpRequired) authAuthorization;
-                            if (authorization.terms_of_service != null) {
-                                currentTermsOfService = authorization.terms_of_service;
-                            }
-                            Bundle params = new Bundle();
-                            params.putBoolean("fromFirebasePhoneNumberVerification", true);
-                            setPage(VIEW_REGISTER, true, params, false);
-                        } else if (authAuthorization instanceof TLRPC.TL_auth_authorization) {
-                            onAuthSuccess((TLRPC.TL_auth_authorization) authAuthorization);
-                        } else {
-                            requestPasskey(false);
-                        }
-                    })
-                    .addOnFailureListener(executor, exception -> {
-                        if (fpnvDestroyed) {
-                            return;
-                        }
-                        if (exception instanceof ConnectionsManager.RequestException) {
-                            final String err = exception.getMessage();
-                            if (err != null && err.contains("SESSION_PASSWORD_NEEDED")) {
-                                requestPassword();
-                                return;
-                            }
-                            if (err != null && BuildVars.DEBUG_VERSION) {
-                                BulletinFactory.of(slideViewsContainer, null).showForError(err);
-                            }
-                        } else if (!(exception instanceof CancellationException)) {
-                            FileLog.e(exception);
-                        }
-                        if (canStartAutoLogin()) {
-                            requestPasskey(false);
-                        }
-                    });
         }
 
         private boolean requestedPasskey = false;
@@ -3589,14 +3408,6 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         public void didReceivedNotification(int id, int account, Object... args) {
             if (id == NotificationCenter.emojiLoaded) {
                 countryButton.getCurrentView().invalidate();
-            } else if (id == NotificationCenter.configLoaded && account == currentAccount) {
-                if (waitingConfigForFpnv) {
-                    waitingConfigForFpnv = false;
-                    NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.configLoaded);
-                    if (canStartAutoLogin()) {
-                        requestFpnv();
-                    }
-                }
             }
         }
     }
@@ -6033,8 +5844,6 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
 
         private TextView titleView;
         private TextView subtitleView;
-        private TextView signInWithGoogleView;
-        private LoginOrView loginOrView;
         private RLottieImageView inboxImageView;
 
         private Bundle currentParams;
@@ -6043,7 +5852,6 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         private String phone, emailPhone;
         private String requestPhone, phoneHash;
 
-        private GoogleSignInAccount googleAccount;
 
         public LoginActivitySetupEmail(Context context) {
             super(context);
@@ -6100,72 +5908,6 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
 
             addView(emailOutlineView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 58, 16, 24, 16, 0));
 
-            signInWithGoogleView = new TextView(context);
-            signInWithGoogleView.setGravity(Gravity.LEFT);
-            signInWithGoogleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
-            signInWithGoogleView.setLineSpacing(AndroidUtilities.dp(2), 1.0f);
-            signInWithGoogleView.setPadding(AndroidUtilities.dp(16), AndroidUtilities.dp(16), AndroidUtilities.dp(16), AndroidUtilities.dp(16));
-            signInWithGoogleView.setMaxLines(2);
-
-            SpannableStringBuilder str = new SpannableStringBuilder("d ");
-            Drawable dr = ContextCompat.getDrawable(context, com.google.android.gms.base.R.drawable.googleg_standard_color_18);
-            dr.setBounds(0, AndroidUtilities.dp(9), AndroidUtilities.dp(18), AndroidUtilities.dp(18 + 9));
-            str.setSpan(new ImageSpan(dr, ImageSpan.ALIGN_BOTTOM), 0, 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-            str.setSpan(new ReplacementSpan() {
-                @Override
-                public int getSize(@NonNull Paint paint, CharSequence text, int start, int end, @Nullable Paint.FontMetricsInt fm) {
-                    return AndroidUtilities.dp(12);
-                }
-
-                @Override
-                public void draw(@NonNull Canvas canvas, CharSequence text, int start, int end, float x, int top, int y, int bottom, @NonNull Paint paint) {}
-            }, 1, 2, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-            str.append(getString(R.string.SignInWithGoogle));
-            signInWithGoogleView.setText(str);
-
-            loginOrView = new LoginOrView(context);
-
-            Space space = new Space(context);
-            addView(space, LayoutHelper.createLinear(0, 0, 1f));
-
-            FrameLayout bottomContainer = new FrameLayout(context);
-            bottomContainer.addView(signInWithGoogleView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.BOTTOM | Gravity.LEFT, 0, 0, 0, 24));
-            bottomContainer.addView(loginOrView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 16, Gravity.BOTTOM | Gravity.LEFT, 0, 0, 0, 70));
-            loginOrView.setMeasureAfter(signInWithGoogleView);
-            addView(bottomContainer, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
-            VerticalPositionAutoAnimator.attach(bottomContainer);
-
-            bottomContainer.setOnClickListener(view -> {
-                NotificationCenter.getGlobalInstance().addObserver(new NotificationCenter.NotificationCenterDelegate() {
-                    @Override
-                    public void didReceivedNotification(int id, int account, Object... args) {
-                        int request = (int) args[0];
-                        int result = (int) args[1];
-                        Intent data = (Intent) args[2];
-                        NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.onActivityResultReceived);
-
-                        if (request == BasePermissionsActivity.REQUEST_CODE_SIGN_IN_WITH_GOOGLE) {
-                            try {
-                                googleAccount = GoogleSignIn.getSignedInAccountFromIntent(data).getResult(ApiException.class);
-                                onNextPressed(null);
-                            } catch (ApiException e) {
-                                FileLog.e(e);
-                            }
-                        }
-                    }
-                }, NotificationCenter.onActivityResultReceived);
-
-                GoogleSignInClient googleClient = GoogleSignIn.getClient(getContext(), new GoogleSignInOptions.Builder()
-                        .requestIdToken(BuildVars.GOOGLE_AUTH_CLIENT_ID)
-                        .requestEmail()
-                        .build());
-                googleClient.signOut().addOnCompleteListener(command -> {
-                    if (getParentActivity() == null || getParentActivity().isFinishing()) {
-                        return;
-                    }
-                    getParentActivity().startActivityForResult(googleClient.getSignInIntent(), BasePermissionsActivity.REQUEST_CODE_SIGN_IN_WITH_GOOGLE);
-                });
-            });
         }
 
         @Override
@@ -6174,8 +5916,6 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             subtitleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText6));
             subtitleView.setLinkTextColor(Theme.getColor(Theme.key_chat_messageLinkIn));
             emailField.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
-            signInWithGoogleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText4));
-            loginOrView.updateColors();
 
             emailOutlineView.invalidate();
         }
@@ -6202,9 +5942,6 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             requestPhone = currentParams.getString("phoneFormated");
             phoneHash = currentParams.getString("phoneHash");
 
-            int v = params.getBoolean("googleSignInAllowed") && PushListenerController.NoPushListenerServiceProvider.INSTANCE.hasServices() ? VISIBLE : GONE;
-            loginOrView.setVisibility(v);
-            signInWithGoogleView.setVisibility(v);
 
             showKeyboard(emailField);
             emailField.requestFocus();
@@ -6232,7 +5969,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                 return;
             }
 
-            String email = googleAccount != null ? googleAccount.getEmail() : emailField.getText().toString();
+            String email = emailField.getText().toString();
             Bundle params = new Bundle();
             params.putString("phone", phone);
             params.putString("ephone", emailPhone);
@@ -6241,43 +5978,6 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             params.putString("email", email);
             params.putBoolean("setup", true);
 
-            if (googleAccount != null) {
-                TL_account.verifyEmail verifyEmail = new TL_account.verifyEmail();
-                if (activityMode == MODE_CHANGE_LOGIN_EMAIL) {
-                    verifyEmail.purpose = new TLRPC.TL_emailVerifyPurposeLoginChange();
-                } else {
-                    TLRPC.TL_emailVerifyPurposeLoginSetup purpose = new TLRPC.TL_emailVerifyPurposeLoginSetup();
-                    purpose.phone_number = requestPhone;
-                    purpose.phone_code_hash = phoneHash;
-                    verifyEmail.purpose = purpose;
-                }
-                TLRPC.TL_emailVerificationGoogle verificationGoogle = new TLRPC.TL_emailVerificationGoogle();
-                verificationGoogle.token = googleAccount.getIdToken();
-                verifyEmail.verification = verificationGoogle;
-
-                googleAccount = null;
-                ConnectionsManager.getInstance(currentAccount).sendRequest(verifyEmail, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-                    if (response instanceof TL_account.TL_emailVerified && activityMode == MODE_CHANGE_LOGIN_EMAIL) {
-                        finishFragment();
-                        emailChangeFinishCallback.run();
-                    } else if (response instanceof TL_account.TL_emailVerifiedLogin) {
-                        TL_account.TL_emailVerifiedLogin emailVerifiedLogin = (TL_account.TL_emailVerifiedLogin) response;
-
-                        params.putString("email", emailVerifiedLogin.email);
-                        fillNextCodeParams(params, emailVerifiedLogin.sent_code);
-                    } else if (error != null) {
-                        if (error.text.contains("EMAIL_NOT_ALLOWED")) {
-                            needShowAlert(getString(R.string.RestorePasswordNoEmailTitle), getString(R.string.EmailNotAllowed));
-                        } else if (error.text.contains("EMAIL_TOKEN_INVALID")) {
-                            needShowAlert(getString(R.string.RestorePasswordNoEmailTitle), getString(R.string.EmailTokenInvalid));
-                        } else if (error.code != -1000) {
-                            AlertsCreator.processError(currentAccount, error, LoginActivity.this, verifyEmail);
-                        }
-                    }
-                }), ConnectionsManager.RequestFlagFailOnServerErrors | ConnectionsManager.RequestFlagWithoutLogin);
-
-                return;
-            }
 
             if (TextUtils.isEmpty(email)) {
                 onPasscodeError(false);
@@ -6366,20 +6066,17 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         private CodeFieldContainer codeFieldContainer;
         private TextView titleView;
         private TextView confirmTextView;
-        private TextView signInWithGoogleView;
         private FrameLayout resendFrameLayout;
         private TextView resendCodeView;
         private FrameLayout cantAccessEmailFrameLayout;
         private TextView cantAccessEmailView;
         private TextView emailResetInView;
         private TextView wrongCodeView;
-        private LoginOrView loginOrView;
         private RLottieImageView inboxImageView;
 
         private boolean resetRequestPending;
         private Bundle currentParams;
         private boolean nextPressed;
-        private GoogleSignInAccount googleAccount;
 
         private int resetAvailablePeriod, resetPendingDate;
         private String phone, emailPhone, email;
@@ -6445,61 +6142,6 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             };
 
             addView(codeFieldContainer, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 42, Gravity.CENTER_HORIZONTAL, 0, setup ? 48 : 32, 0, 0));
-
-            signInWithGoogleView = new TextView(context);
-            signInWithGoogleView.setGravity(Gravity.CENTER);
-            signInWithGoogleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
-            signInWithGoogleView.setLineSpacing(AndroidUtilities.dp(2), 1.0f);
-            signInWithGoogleView.setPadding(AndroidUtilities.dp(16), AndroidUtilities.dp(16), AndroidUtilities.dp(16), AndroidUtilities.dp(16));
-            signInWithGoogleView.setMaxLines(2);
-
-            SpannableStringBuilder str = new SpannableStringBuilder("d ");
-            Drawable dr = ContextCompat.getDrawable(context, com.google.android.gms.base.R.drawable.googleg_standard_color_18);
-            dr.setBounds(0, AndroidUtilities.dp(9), AndroidUtilities.dp(18), AndroidUtilities.dp(18 + 9));
-            str.setSpan(new ImageSpan(dr, ImageSpan.ALIGN_BOTTOM), 0, 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-            str.setSpan(new ReplacementSpan() {
-                @Override
-                public int getSize(@NonNull Paint paint, CharSequence text, int start, int end, @Nullable Paint.FontMetricsInt fm) {
-                    return AndroidUtilities.dp(12);
-                }
-
-                @Override
-                public void draw(@NonNull Canvas canvas, CharSequence text, int start, int end, float x, int top, int y, int bottom, @NonNull Paint paint) {}
-            }, 1, 2, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-            str.append(getString(R.string.SignInWithGoogle));
-            signInWithGoogleView.setText(str);
-
-            signInWithGoogleView.setOnClickListener(view -> {
-                NotificationCenter.getGlobalInstance().addObserver(new NotificationCenter.NotificationCenterDelegate() {
-                    @Override
-                    public void didReceivedNotification(int id, int account, Object... args) {
-                        int request = (int) args[0];
-                        int result = (int) args[1];
-                        Intent data = (Intent) args[2];
-                        NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.onActivityResultReceived);
-
-                        if (request == BasePermissionsActivity.REQUEST_CODE_SIGN_IN_WITH_GOOGLE) {
-                            try {
-                                googleAccount = GoogleSignIn.getSignedInAccountFromIntent(data).getResult(ApiException.class);
-                                onNextPressed(null);
-                            } catch (ApiException e) {
-                                FileLog.e(e);
-                            }
-                        }
-                    }
-                }, NotificationCenter.onActivityResultReceived);
-
-                GoogleSignInClient googleClient = GoogleSignIn.getClient(getContext(), new GoogleSignInOptions.Builder()
-                                .requestIdToken(BuildVars.GOOGLE_AUTH_CLIENT_ID)
-                                .requestEmail()
-                                .build());
-                googleClient.signOut().addOnCompleteListener(command -> {
-                    if (getParentActivity() == null) {
-                        return;
-                    }
-                    getParentActivity().startActivityForResult(googleClient.getSignInIntent(), BasePermissionsActivity.REQUEST_CODE_SIGN_IN_WITH_GOOGLE);
-                });
-            });
 
             cantAccessEmailFrameLayout = new FrameLayout(context);
             AndroidUtilities.updateViewVisibilityAnimated(cantAccessEmailFrameLayout, activityMode != MODE_CHANGE_LOGIN_EMAIL && !isSetup, 1f, false);
@@ -6614,8 +6256,6 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             });
             AndroidUtilities.updateViewVisibilityAnimated(resendCodeView, false, 1f, false);
 
-            loginOrView = new LoginOrView(context);
-            VerticalPositionAutoAnimator.attach(loginOrView);
 
             errorViewSwitcher = new ViewSwitcher(context) {
                 @Override
@@ -6649,8 +6289,6 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             } else {
                 bottomContainer.addView(errorViewSwitcher, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP));
                 bottomContainer.addView(cantAccessEmailFrameLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP));
-                bottomContainer.addView(loginOrView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 16, Gravity.CENTER, 0, 0, 0, 16));
-                bottomContainer.addView(signInWithGoogleView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.BOTTOM, 0, 0, 0, 16));
             }
             addView(bottomContainer, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 0, 1f));
         }
@@ -6700,8 +6338,6 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         public void updateColors() {
             titleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
             confirmTextView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText6));
-            signInWithGoogleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText4));
-            loginOrView.updateColors();
             resendCodeView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText4));
             cantAccessEmailView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText4));
             emailResetInView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText6));
@@ -6720,11 +6356,6 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         private void showResendCodeView(boolean show) {
             AndroidUtilities.updateViewVisibilityAnimated(resendCodeView, show);
             AndroidUtilities.updateViewVisibilityAnimated(cantAccessEmailFrameLayout, !show && activityMode != MODE_CHANGE_LOGIN_EMAIL && !isSetup);
-
-            if (loginOrView.getVisibility() != GONE) {
-                loginOrView.setLayoutParams(LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 16, Gravity.CENTER, 0, 0, 0, show ? 8 : 16));
-                loginOrView.requestLayout();
-            }
         }
 
         @Override
@@ -6817,9 +6448,6 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                 confirmTextView.setText(AndroidUtilities.formatSpannable(getString(R.string.CheckYourEmailSubtitle), confirmText));
             }
 
-            int v = params.getBoolean("googleSignInAllowed") && PushListenerController.NoPushListenerServiceProvider.INSTANCE.hasServices() ? VISIBLE : GONE;
-            loginOrView.setVisibility(v);
-            signInWithGoogleView.setVisibility(v);
 
             showKeyboard(codeFieldContainer.codeField[0]);
             codeFieldContainer.requestFocus();
@@ -6955,7 +6583,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             }
 
             code = codeFieldContainer.getCode();
-            if (code.length() == 0 && googleAccount == null) {
+            if (code.length() == 0) {
                 onPasscodeError(false);
                 return;
             }
@@ -6984,15 +6612,9 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                 TLRPC.TL_auth_signIn request = new TLRPC.TL_auth_signIn();
                 request.phone_number = requestPhone;
                 request.phone_code_hash = phoneHash;
-                if (googleAccount != null) {
-                    TLRPC.TL_emailVerificationGoogle verification = new TLRPC.TL_emailVerificationGoogle();
-                    verification.token = googleAccount.getIdToken();
-                    request.email_verification = verification;
-                } else {
-                    TLRPC.TL_emailVerificationCode verification = new TLRPC.TL_emailVerificationCode();
-                    verification.code = code;
-                    request.email_verification = verification;
-                }
+                TLRPC.TL_emailVerificationCode verification = new TLRPC.TL_emailVerificationCode();
+                verification.code = code;
+                request.email_verification = verification;
                 request.flags |= 2;
                 req = request;
             }
@@ -7099,15 +6721,10 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                         }
                     }
                 }
-                googleAccount = null;
             }), ConnectionsManager.RequestFlagFailOnServerErrors | ConnectionsManager.RequestFlagWithoutLogin);
         }
 
         private void animateSuccess(Runnable callback) {
-            if (googleAccount != null) {
-                callback.run();
-                return;
-            }
             for (int i = 0; i < codeFieldContainer.codeField.length; i++) {
                 int finalI = i;
                 codeFieldContainer.postDelayed(()-> codeFieldContainer.codeField[finalI].animateSuccessProgress(1f), i * 75L);
@@ -7876,7 +7493,6 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         private FrameLayout editTextContainer;
         private String requestPhone;
         private String phoneHash;
-        private boolean fromFirebasePhoneNumberVerification;
         private Bundle currentParams;
         private boolean nextPressed = false;
 
@@ -8382,7 +7998,6 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             lastNameField.setText("");
             requestPhone = params.getString("phoneFormated");
             phoneHash = params.getString("phoneHash");
-            fromFirebasePhoneNumberVerification = params.getBoolean("fromFirebasePhoneNumberVerification");
             currentParams = params;
         }
 
@@ -8402,19 +8017,12 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             nextPressed = true;
 
             final TLMethod<TLRPC.auth_Authorization> request;
-            if (fromFirebasePhoneNumberVerification) {
-                TLRPC.TL_auth_firebasePnvSignUp req = new TLRPC.TL_auth_firebasePnvSignUp();
-                req.first_name = firstNameField.getText().toString();
-                req.last_name = lastNameField.getText().toString();
-                request = req;
-            } else {
-                TLRPC.TL_auth_signUp req = new TLRPC.TL_auth_signUp();
-                req.phone_code_hash = phoneHash;
-                req.phone_number = requestPhone;
-                req.first_name = firstNameField.getText().toString();
-                req.last_name = lastNameField.getText().toString();
-                request = req;
-            }
+            TLRPC.TL_auth_signUp req = new TLRPC.TL_auth_signUp();
+            req.phone_code_hash = phoneHash;
+            req.phone_number = requestPhone;
+            req.first_name = firstNameField.getText().toString();
+            req.last_name = lastNameField.getText().toString();
+            request = req;
             needShowProgress(0);
             ConnectionsManager.getInstance(currentAccount).sendRequestTyped(request, AndroidUtilities::runOnUIThread, (response, error) -> {
                 nextPressed = false;
