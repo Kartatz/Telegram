@@ -117,7 +117,7 @@ public class GoogleLocationProvider implements ILocationServiceProvider {
 
     @Override
     public boolean checkServices() {
-        return PushListenerController.GooglePushListenerServiceProvider.INSTANCE.hasServices();
+        return PushListenerController.NoPushListenerServiceProvider.INSTANCE.hasServices();
     }
 
     public final static class GoogleLocationRequest implements ILocationRequest {
