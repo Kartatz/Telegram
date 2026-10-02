@@ -33,9 +33,6 @@ repositories {
     google()
 }
 
-configurations {
-    compile.exclude module: 'support-v4'
-}
 
 configurations.all {
     exclude group: 'androidx.recyclerview', module: 'recyclerview'
