@@ -12042,13 +12042,6 @@
     <string name="UnsupportedContent">Unsupported content</string>
     <string name="LocationPoweredBy">Powered by</string>
     <string name="SettingsExperimental">Experimental</string>
-    <string name="FpnvConsentTitle">Log In with SIM Card</string>
-    <string name="FpnvConsentText">Telegram can confirm the phone number of this SIM card with your carrier and log you in without a code.</string>
-    <string name="FpnvConsentContinue">Continue</string>
-    <string name="FpnvConsentCarrier">Carrier</string>
-    <string name="FpnvConsentSimSlot">SIM Slot</string>
-    <string name="FpnvConsentSimSlotValue">SIM %1$d</string>
-    <string name="FpnvConsentPhoneNumber">Phone Number</string>
     <!-- Speech to Text -->
     <string name="SpeechToTextTitle">Speech to Text</string>
     <string name="SpeechToTextSettingsSubtitle">Voice message transcription and dictation</string>

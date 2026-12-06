@@ -388,10 +388,6 @@ public final class QrScanOverlay extends FrameLayout {
         releaseCamera();
         scanHandler.removeCallbacksAndMessages(null);
         scanHandler.post(() -> {
-            if (visionReader != null) {
-                visionReader.release();
-                visionReader = null;
-            }
             if (frameBitmap != null) {
                 frameBitmap.recycle();
                 frameBitmap = null;
