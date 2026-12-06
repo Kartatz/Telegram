@@ -267,3 +267,24 @@ task checkVisibility {
 }
 
 preBuild.dependsOn checkVisibility
+
+def localProperties = new Properties()
+def localPropertiesFile = rootProject.file('local.properties')
+if (localPropertiesFile.exists()) {
+    localPropertiesFile.withInputStream { localProperties.load(it) }
+}
+def sdkDirectory = localProperties.getProperty('sdk.dir') ?: System.getenv('ANDROID_SDK_ROOT') ?: System.getenv('ANDROID_HOME')
+def ndkDirectory = sdkDirectory ? new File(sdkDirectory, "ndk/${android.ndkVersion}") : null
+
+task buildNativeDependencies(type: Exec) {
+    workingDir rootProject.projectDir
+    commandLine 'bash', 'TMessagesProj/jni/prebuild/build_deps.sh'
+    if (ndkDirectory != null) {
+        environment 'ANDROID_NDK_HOME', ndkDirectory.absolutePath
+    }
+    if (sdkDirectory != null) {
+        environment 'ANDROID_SDK_ROOT', sdkDirectory
+    }
+}
+
+preBuild.dependsOn buildNativeDependencies
