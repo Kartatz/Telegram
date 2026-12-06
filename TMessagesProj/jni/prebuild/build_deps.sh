@@ -1028,7 +1028,11 @@ for abi in ${abis}; do
 		--whole-archive \
 		"${rust_bundle_target_directory}/${rust_target}/release/libtgrust.a" \
 		--output="${rust_bundle_target_directory}/${rust_target}/release/tgrust.o"
-	"${toolchain}/bin/llvm-objcopy" \
+	objcopy="${toolchain}/bin/${clang_target}-objcopy"
+	if ! [ -x "${objcopy}" ]; then
+		objcopy="${toolchain}/bin/llvm-objcopy"
+	fi
+	"${objcopy}" \
 		--wildcard \
 		--keep-global-symbol='tlottie_*' \
 		--keep-global-symbol='tinyasr_*' \
