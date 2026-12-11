@@ -13,6 +13,10 @@ declare -r jobs="${JOBS:-$(nproc)}"
 declare -r build="$(cc -dumpmachine)"
 declare -r script_directory="$(dirname "$(realpath --canonicalize-existing "${BASH_SOURCE[0]}")")"
 declare -r jni_directory="$(dirname "${script_directory}")"
+declare -r webrtc_patch="${script_directory}/patches/webrtc-gcc.patch"
+declare -r webrtc_directory="${jni_directory}/voip/webrtc"
+
+git -C "${webrtc_directory}" apply "${webrtc_patch}"
 
 case "$(uname --kernel-name)-$(uname --machine)" in
 	Linux-x86_64)
