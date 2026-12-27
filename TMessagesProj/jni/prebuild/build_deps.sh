@@ -5,7 +5,7 @@ set -o errexit
 unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY
 
 declare -r api='21'
-declare -r ndk="${ANDROID_NDK_HOME:-${ANDROID_SDK_ROOT:-${HOME}/Android/Sdk}/ndk/27.2.12479018}"
+declare -r ndk="${ANDROID_NDK_HOME:-${ANDROID_SDK_ROOT:-${HOME}/Android/Sdk}/ndk/30.0.16248370}"
 declare -r toolchain_directory="${TOOLCHAIN_DIRECTORY:-/var/tmp/tg-toolchain}"
 declare -r work_directory="${WORK_DIRECTORY:-/var/tmp/tg-deps-build}"
 declare -r abis="${ABIS:-arm64-v8a armeabi-v7a x86 x86_64}"

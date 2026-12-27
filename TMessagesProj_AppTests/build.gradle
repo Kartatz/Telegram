@@ -116,7 +116,7 @@ android {
         minSdk 26
         targetSdk 36
         versionName APP_VERSION_NAME
-        ndkVersion "27.2.12479018"
+        ndkVersion "30.0.16248370"
 
         multiDexEnabled true
 
