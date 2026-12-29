@@ -427,19 +427,15 @@ public class ChatGreetingsView extends LinearLayout implements Theme.Colorable {
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         ignoreLayot = true;
-        if (!preview) {
-            descriptionView.setVisibility(View.VISIBLE);
-        }
-        stickerToSendView.setVisibility(View.VISIBLE);
+        descriptionView.setVisibility(View.VISIBLE);
+        stickerContainer.setVisibility(View.VISIBLE);
         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
         if (getMeasuredHeight() > MeasureSpec.getSize(heightMeasureSpec) && !preview) {
             descriptionView.setVisibility(View.GONE);
-            stickerToSendView.setVisibility(View.GONE);
+            stickerContainer.setVisibility(View.GONE);
         } else {
-            if (!preview) {
-                descriptionView.setVisibility(View.VISIBLE);
-            }
-            stickerToSendView.setVisibility(View.VISIBLE);
+            descriptionView.setVisibility(View.VISIBLE);
+            stickerContainer.setVisibility(View.VISIBLE);
         }
         ignoreLayot = false;
         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
@@ -455,6 +451,7 @@ public class ChatGreetingsView extends LinearLayout implements Theme.Colorable {
                 Math.min((int) (AndroidUtilities.displaySize.x * .5f), HintView2.cutInFancyHalf(descriptionView.getText(), descriptionView.getPaint())) :
                 (int) (AndroidUtilities.displaySize.x * .5f)
         );
+        updateLayout();
     }
 
     private float viewTop;

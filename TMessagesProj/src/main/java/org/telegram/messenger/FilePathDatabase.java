@@ -555,7 +555,9 @@ public class FilePathDatabase {
                 if (state != null) {
                     state.dispose();
                 }
-                database.commitTransaction();
+                if (database != null) {
+                    database.commitTransaction();
+                }
             }
         });
     }

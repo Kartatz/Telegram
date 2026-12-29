@@ -1183,7 +1183,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 }
                 startedDraggingX = -1;
                 TL_stories.StoryItem storyItem = delegate != null ? delegate.getReplyToStory() : null;
-                MediaController.getInstance().startRecording(currentAccount, dialog_id, replyingMessageObject, getThreadMessage(), storyItem, recordingGuid, true, parentFragment != null ? parentFragment.getMessageChatSendParams() : null, getSendMonoForumPeerId(), getSendMessageSuggestionParams());
+                MediaController.getInstance().startRecording(currentAccount, dialog_id, replyingMessageObject, getThreadMessage(), storyItem, replyingQuote, recordingGuid, true, parentFragment != null ? parentFragment.getMessageChatSendParams() : null, getSendMonoForumPeerId(), getSendMessageSuggestionParams());
                 recordingAudioVideo = true;
                 updateRecordInterface(RECORD_STATE_ENTER, true);
                 if (recordTimerView != null) {
@@ -5247,7 +5247,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             }
             delegate.didPressSuggestionButton();
         });
-        suggestButton.setContentDescription(getString(R.string.AccDescrAttachButton));
+        suggestButton.setContentDescription(getString(R.string.PostSuggestionsOfferTitle));
     }
 
     private boolean suggestButtonVisible;
@@ -7445,7 +7445,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             sendPopupWindow.dimBehind();
             sendButton.invalidate();
             try {
-                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
             } catch (Exception ignore) {}
 
             return true;
@@ -7732,7 +7732,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         messageSendPreview.show();
 
         try {
-            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
         } catch (Exception ignore) {}
 
         return false;
@@ -8494,6 +8494,9 @@ public class ChatActivityEnterView extends FrameLayout implements
 
             @Override
             public boolean onEditorAction(TextView textView, int i, KeyEvent keyEvent) {
+                if (keyEvent != null && keyEvent.isCtrlPressed()) {
+                    return false;
+                } else
                 if (i == EditorInfo.IME_ACTION_SEND) {
                     sendMessage();
                     return true;
@@ -11202,9 +11205,9 @@ public class ChatActivityEnterView extends FrameLayout implements
             sendRoundEnabled = ChatObject.canSendRoundVideo(chat);
             sendVoiceEnabled = ChatObject.canSendVoice(chat);
         }
-        if (!SharedConfig.inappCamera) {
-            hasRecordVideo = false;
-        }
+        //if (!SharedConfig.inappCamera) {
+        //    hasRecordVideo = false;
+        //}
         boolean currentModeVideo = false;
         if (hasRecordVideo) {
             if (SharedConfig.hasCameraCache) {
@@ -11379,7 +11382,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         checkIsEphemeralMessage(true);
 
         TL_stories.StoryItem storyItem = delegate != null ? delegate.getReplyToStory() : null;
-        MediaController.getInstance().setReplyingMessage(messageObject, getThreadMessage(), storyItem);
+        MediaController.getInstance().setReplyingMessage(messageObject, getThreadMessage(), storyItem, replyingQuote);
         updateFieldHint(animated);
     }
 
@@ -15179,7 +15182,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             controlsView.periodDrawable.setValue(1, voiceOnce, true);
         }
         TL_stories.StoryItem storyItem = delegate != null ? delegate.getReplyToStory() : null;
-        MediaController.getInstance().prepareResumedRecording(currentAccount, draft, dialog_id, replyingMessageObject, getThreadMessage(), storyItem, recordingGuid, parentFragment != null ? parentFragment.getMessageChatSendParams() : null, getSendMonoForumPeerId(), getSendMessageSuggestionParams());
+        MediaController.getInstance().prepareResumedRecording(currentAccount, draft, dialog_id, replyingMessageObject, getThreadMessage(), storyItem, replyingQuote, recordingGuid, parentFragment != null ? parentFragment.getMessageChatSendParams() : null, getSendMonoForumPeerId(), getSendMessageSuggestionParams());
     }
 
     public void setSelection(int start) {
@@ -19323,6 +19326,8 @@ public class ChatActivityEnterView extends FrameLayout implements
                 left = x + staticLayout.getLineWidth(0);
             }
 
+            setContentDescription(LocaleController.formatDuration((int) time));
+
             oldString = newString;
 
             if ((isRunning || replaceTransition != 0) && !externalFrameClock) {
@@ -20415,7 +20420,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             if (getAlpha() <= 0f) { // for accessibility
                 return false;
             }
-            if (event.getAction() == MotionEvent.ACTION_DOWN && (event.getX() < getWidth() - width() || event.getY() < getHeight() - height())) {
+            if (event.getAction() == MotionEvent.ACTION_DOWN && (event.getX() < getWidth() - width() || event.getY() < getHeight() - height()) && !isAccessibilityFocused()) {
                 return false;
             }
             return super.onTouchEvent(event);

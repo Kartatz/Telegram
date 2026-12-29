@@ -183,7 +183,7 @@ public class TranslateAlert2 extends BottomSheet implements NotificationCenter.N
         ThemeBind.highlightColor(textView, Theme.key_chat_inTextSelectionHighlight, resourcesProvider);
         int handleColor = lastHandleColor = getThemedColor(Theme.key_chat_TextSelectionCursor);
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !XiaomiUtilities.isMIUI()) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && (!XiaomiUtilities.isMIUI() || Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)) {
                 Drawable left = textView.getTextSelectHandleLeft();
                 left.setColorFilter(handleColor, PorterDuff.Mode.SRC_IN);
                 textView.setTextSelectHandleLeft(left);

@@ -72,6 +72,7 @@ public class RecordedAudioPlayerView extends View {
         this.right = right;
         this.wasPlaying = false;
 
+        setContentDescription(LocaleController.formatDuration((int) Math.round(Math.max(1, duration))));
         text.setText(AndroidUtilities.formatDuration((int) Math.round(Math.max(1, duration)), false), false);
         playPauseDrawable.setPause(false, false);
         if (player == null) {

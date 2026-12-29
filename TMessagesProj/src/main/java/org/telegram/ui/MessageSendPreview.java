@@ -1,6 +1,7 @@
 package org.telegram.ui;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
+import static org.telegram.messenger.LocaleController.getString;
 
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
@@ -1319,6 +1320,7 @@ public class MessageSendPreview extends Dialog implements NotificationCenter.Not
         this.sendButton.setScaleY(anchorSendButton.getScaleY());
         this.anchorSendButton.copyTo(this.sendButton);
         this.sendButton.open.set(sendButton.open.get(), true);
+        this.sendButton.setContentDescription(getString(R.string.Send));
         this.sendButton.setOnClickListener(onClick);
         containerView.addView(this.sendButton, new ViewGroup.LayoutParams(sendButton.getWidth(), sendButton.getHeight()));
         sendButtonWidth = anchorSendButton.width(sendButton.getHeight());
@@ -1558,7 +1560,7 @@ public class MessageSendPreview extends Dialog implements NotificationCenter.Not
         final int heightup = chatListView.getMeasuredHeight() - sendButton.getHeight() + (effectSelector != null ? dp(320) : 0);
         final int top = insets.top + dp(8);
 
-        final int heightdown = dp(messageObjects.isEmpty() ? -6 : 48) + (optionsView == null ? 0 : optionsView.getMeasuredHeight());
+        final int heightdown = dp(messageObjects.isEmpty() ? -6 : 48) + (optionsView == null ? 0 : optionsView.getMeasuredHeight()) + dp(30);
         final int bottom = containerView.getMeasuredHeight() - dp(8) - insets.bottom;
         if (pos[1] + heightdown > bottom) {
             pos[1] = bottom - heightdown;

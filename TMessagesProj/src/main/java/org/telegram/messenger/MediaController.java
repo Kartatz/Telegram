@@ -58,6 +58,7 @@ import android.os.PowerManager;
 import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
+import android.support.v4.media.session.PlaybackStateCompat;
 import android.telephony.PhoneStateListener;
 import android.telephony.TelephonyManager;
 import android.text.TextUtils;
@@ -934,7 +935,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             Bitmap b;
             if (cropState != null) {
                 b = PhotoViewer.createCroppedBitmap(bitmap, cropState, new int[] { orientation.first, orientation.second }, true);
-                bitmap.recycle();
+                AndroidUtilities.recycleBitmap(bitmap);
             } else {
                 if (orientation.first != 0) {
                     Matrix matrix = new Matrix();
@@ -947,7 +948,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                     int width1 = bitmap.getWidth();
                     int height1 = bitmap.getHeight();
                     b = Bitmap.createBitmap(bitmap, 0, 0, width1, height1, matrix, true);
-                    bitmap.recycle();
+                    AndroidUtilities.recycleBitmap(bitmap);
                 } else {
                     b = bitmap;
                 }
@@ -960,7 +961,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                 if (cropState != null) {
                     Bitmap b2 = BitmapFactory.decodeFile(fullPaintPath);
                     paintBitmap = PhotoViewer.createCroppedBitmap(b2, cropState, null, false);
-                    b2.recycle();
+                    AndroidUtilities.recycleBitmap(b2);
                 } else {
                     paintBitmap = BitmapFactory.decodeFile(fullPaintPath);
                 }
@@ -979,11 +980,11 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                     FileLog.e(e);
                 }
                 if (paintBitmap != null) {
-                    paintBitmap.recycle();
+                    AndroidUtilities.recycleBitmap(paintBitmap);
                 }
             }
             if (b != null) {
-                b.recycle();
+                AndroidUtilities.recycleBitmap(b);
             }
         }
     }
@@ -1232,6 +1233,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     private MessageObject recordReplyingTopMsg;
     private TL_stories.StoryItem recordReplyingStory;
     private SendMessageChatArguments recordSendMessageChatArguments;
+    private ChatActivity.ReplyQuote recordReplyingQuote;
     public short[] recordSamples = new short[1024];
     public long samplesCount;
 
@@ -1703,6 +1705,9 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         audioInfo = null;
         playMusicAgain = false;
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
+            if (!DownloadController.hasInstance(a)) {
+                continue;
+            }
             DownloadController.getInstance(a).cleanup();
         }
         videoConvertQueue.clear();
@@ -2334,7 +2339,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         if (recordingAudio != null) {
             toggleRecordingPause(false);
         } else if (raised) {
-            startRecording(raiseChat.getCurrentAccount(), raiseChat.getDialogId(), null, raiseChat.getThreadMessage(), null, raiseChat.getClassGuid(), false, raiseChat != null ? raiseChat.getMessageChatSendParams() : null, raiseChat != null ? raiseChat.getSendMonoForumPeerId(): 0, raiseChat != null ? raiseChat.getSendMessageSuggestionParams(): null);
+            startRecording(raiseChat.getCurrentAccount(), raiseChat.getDialogId(), null, raiseChat.getThreadMessage(), null, null, raiseChat.getClassGuid(), false, raiseChat != null ? raiseChat.getMessageChatSendParams() : null, raiseChat != null ? raiseChat.getSendMonoForumPeerId(): 0, raiseChat != null ? raiseChat.getSendMessageSuggestionParams(): null);
         } else {
             stopRecording(2, false, 0, false, 0);
         }
@@ -2356,7 +2361,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             return;
         }
         raiseToEarRecord = true;
-        startRecording(raiseChat.getCurrentAccount(), raiseChat.getDialogId(), null, raiseChat.getThreadMessage(), null, raiseChat.getClassGuid(), false, raiseChat != null ? raiseChat.getMessageChatSendParams() : null, raiseChat != null ? raiseChat.getSendMonoForumPeerId(): 0, raiseChat != null ? raiseChat.getSendMessageSuggestionParams(): null);
+        startRecording(raiseChat.getCurrentAccount(), raiseChat.getDialogId(), null, raiseChat.getThreadMessage(), null, null, raiseChat.getClassGuid(), false, raiseChat != null ? raiseChat.getMessageChatSendParams() : null, raiseChat != null ? raiseChat.getSendMonoForumPeerId(): 0, raiseChat != null ? raiseChat.getSendMessageSuggestionParams(): null);
         ignoreOnPause = true;
     }
 
@@ -2623,6 +2628,23 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             stopRaiseToEarSensors(raiseChat, false, false);
             raiseChat = chat;
         }
+        if (stopService) {
+            stopMediaSessionPlayback();
+        }
+    }
+
+    private void stopMediaSessionPlayback() {
+        if (playingMessageObject != null) {
+            return;
+        }
+        TelegramMediaSession mediaSession = TelegramMediaSession.peekInstance();
+        if (mediaSession == null) {
+            return;
+        }
+        mediaSession.publishPlaybackState(new PlaybackStateCompat.Builder()
+                .setState(PlaybackStateCompat.STATE_STOPPED, 0, 0f)
+                .setActions(mediaSession.getAvailableActions())
+                .build());
     }
 
     public boolean isGoingToShowMessageObject(MessageObject messageObject) {
@@ -4314,10 +4336,11 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         return downloadingCurrentMessage;
     }
 
-    public void setReplyingMessage(MessageObject replyToMsg, MessageObject replyToTopMsg, TL_stories.StoryItem storyItem) {
+    public void setReplyingMessage(MessageObject replyToMsg, MessageObject replyToTopMsg, TL_stories.StoryItem storyItem, ChatActivity.ReplyQuote replyQuote) {
         recordReplyingMsg = replyToMsg;
         recordReplyingTopMsg = replyToTopMsg;
         recordReplyingStory = storyItem;
+        recordReplyingQuote = replyQuote;
     }
 
     public void requestRecordAudioFocus(boolean request) {
@@ -4348,6 +4371,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             MessageObject replyToMsg,
             MessageObject replyToTopMsg,
             TL_stories.StoryItem replyStory,
+            ChatActivity.ReplyQuote replyQuote,
             int guid,
             boolean paused,
             SendMessageChatArguments sendMessageChatArguments,
@@ -4369,6 +4393,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         recordReplyingTopMsg = replyToTopMsg;
         recordReplyingStory = replyStory;
         recordSendMessageChatArguments = sendMessageChatArguments;
+        recordReplyingQuote = replyQuote;
         recordingPrevAudioFile = null;
         recordingAudioFile = null;
         recordTimeCount = 0L;
@@ -4575,6 +4600,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             params.suggestionParams = recordMonoForumSuggestionParams;
             params.replyToStoryItem = recordReplyingStory;
             params.sendMessageChatArguments = recordSendMessageChatArguments;
+            params.replyQuote = recordReplyingQuote;
             params.payStars = sendAfterDonePayStars;
             SendMessagesHelper.getInstance(recordingCurrentAccount).sendMessage(params);
         }
@@ -4734,6 +4760,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             MessageObject replyToMsg,
             MessageObject replyToTopMsg,
             TL_stories.StoryItem replyStory,
+            ChatActivity.ReplyQuote replyQuote,
             int guid,
             SendMessageChatArguments sendMessageChatArguments,
             long monoForumPeerId,
@@ -4751,6 +4778,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         recordReplyingMsg = replyToMsg;
         recordReplyingTopMsg = replyToTopMsg;
         recordReplyingStory = replyStory;
+        recordReplyingQuote = replyQuote;
         recordSendMessageChatArguments = sendMessageChatArguments;
         recordMonoForumPeerId = monoForumPeerId;
         recordMonoForumSuggestionParams = suggestionParams;
@@ -4759,10 +4787,10 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         return true;
     }
 
-    public void prepareResumedRecording(int currentAccount, MediaDataController.DraftVoice draft, long dialogId, MessageObject replyToMsg, MessageObject replyToTopMsg, TL_stories.StoryItem replyStory, int guid, SendMessageChatArguments sendMessageChatArguments, long monoForumPeerId, MessageSuggestionParams suggestionParams) {
+    public void prepareResumedRecording(int currentAccount, MediaDataController.DraftVoice draft, long dialogId, MessageObject replyToMsg, MessageObject replyToTopMsg, TL_stories.StoryItem replyStory, ChatActivity.ReplyQuote replyQuote, int guid, SendMessageChatArguments sendMessageChatArguments, long monoForumPeerId, MessageSuggestionParams suggestionParams) {
         if (audioRecorderV2Active) {
             // A paused V2 recording outlives the chat pause; show it again instead of rebuilding it.
-            if (showAudioRecorderV2Draft(draft, replyToMsg, replyToTopMsg, replyStory, guid, sendMessageChatArguments, monoForumPeerId, suggestionParams)
+            if (showAudioRecorderV2Draft(draft, replyToMsg, replyToTopMsg, replyStory, replyQuote, guid, sendMessageChatArguments, monoForumPeerId, suggestionParams)
                     || !releaseAudioRecorderV2ForNewRecording()) {
                 return;
             }
@@ -4807,7 +4835,8 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                 recordReplyingMsg = replyToMsg;
                 recordReplyingTopMsg = replyToTopMsg;
                 recordReplyingStory = replyStory;
-                recordSendMessageChatArguments = recordSendMessageChatArguments;
+                recordSendMessageChatArguments = sendMessageChatArguments;
+                recordReplyingQuote = replyQuote;
             } catch (Exception e) {
                 FileLog.e(e);
                 recordingAudio = null;
@@ -5039,7 +5068,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         });
     }
 
-    public void startRecording(int currentAccount, long dialogId, MessageObject replyToMsg, MessageObject replyToTopMsg, TL_stories.StoryItem replyStory, int guid, boolean manual, SendMessageChatArguments sendMessageChatArguments, long monoForumPeerId, MessageSuggestionParams suggestionParams) {
+    public void startRecording(int currentAccount, long dialogId, MessageObject replyToMsg, MessageObject replyToTopMsg, TL_stories.StoryItem replyStory, ChatActivity.ReplyQuote replyQuote, int guid, boolean manual, SendMessageChatArguments sendMessageChatArguments, long monoForumPeerId, MessageSuggestionParams suggestionParams) {
         boolean paused = false;
         if (playingMessageObject != null && isPlayingMessage(playingMessageObject) && !isMessagePaused()) {
             paused = true;
@@ -5063,6 +5092,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                     replyToMsg,
                     replyToTopMsg,
                     replyStory,
+                    replyQuote,
                     guid,
                     paused,
                     sendMessageChatArguments,
@@ -5141,6 +5171,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                 recordReplyingTopMsg = replyToTopMsg;
                 recordReplyingStory = replyStory;
                 recordSendMessageChatArguments = sendMessageChatArguments;
+                recordReplyingQuote = replyQuote;
                 fileBuffer.rewind();
 
                 audioRecorder.startRecording();
@@ -5304,6 +5335,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                             params.suggestionParams = recordMonoForumSuggestionParams;
                             params.replyToStoryItem = recordReplyingStory;
                             params.sendMessageChatArguments = recordSendMessageChatArguments;
+                            params.replyQuote = recordReplyingQuote;
                             params.payStars = payStars;
                             SendMessagesHelper.getInstance(recordingCurrentAccount).sendMessage(params);
                         }
@@ -5650,21 +5682,21 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                 cv.put(MediaStore.MediaColumns.RELATIVE_PATH, dirDest + File.separator);
                 cv.put(MediaStore.Downloads.DISPLAY_NAME, filename);
                 cv.put(MediaStore.MediaColumns.MIME_TYPE, outputMime);
+                cv.put(MediaStore.MediaColumns.IS_PENDING, 1);
                 final Uri dst = ApplicationLoader.applicationContext.getContentResolver().insert(uriToInsert, cv);
                 if (dst != null) {
                     boolean ok = false;
-                    try (OutputStream os = ApplicationLoader.applicationContext.getContentResolver().openOutputStream(dst)) {
+                    try (OutputStream os = ApplicationLoader.applicationContext.getContentResolver().openOutputStream(dst, "w")) {
                         if (os != null) {
                             writeMotionPhoto(photoFile, videoFile, os, null);
                             ok = !cancelled;
                         }
                     }
                     if (ok) {
+                        finishPendingMediaUri(dst);
                         copiedFiles++;
                     } else {
-                        try {
-                            ApplicationLoader.applicationContext.getContentResolver().delete(dst, null, null);
-                        } catch (Exception ignored) {}
+                        deleteMediaUri(dst);
                     }
                 }
             } else {
@@ -6052,20 +6084,20 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                     cv.put(MediaStore.Images.Media.DISPLAY_NAME, filename);
                     cv.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
                     cv.put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg");
+                    cv.put(MediaStore.MediaColumns.IS_PENDING, 1);
                     final Uri dst = ApplicationLoader.applicationContext.getContentResolver().insert(uriToInsert, cv);
                     if (dst != null) {
-                        try (OutputStream os = ApplicationLoader.applicationContext.getContentResolver().openOutputStream(dst)) {
+                        try (OutputStream os = ApplicationLoader.applicationContext.getContentResolver().openOutputStream(dst, "w")) {
                             if (os != null) {
                                 writeMotionPhoto(photoFile, videoFile, os, cancelled);
                                 ok = !cancelled[0];
                             }
                         }
                         if (ok) {
+                            finishPendingMediaUri(dst);
                             savedUri = dst;
                         } else {
-                            try {
-                                ApplicationLoader.applicationContext.getContentResolver().delete(dst, null, null);
-                            } catch (Exception ignored) {}
+                            deleteMediaUri(dst);
                         }
                     }
                 } else {
@@ -6177,11 +6209,46 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                 "<?xpacket end=\"w\"?>";
     }
 
+    private static void finishPendingMediaUri(Uri uri) {
+        if (uri == null || Build.VERSION.SDK_INT < 29) {
+            return;
+        }
+        try {
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.MediaColumns.IS_PENDING, 0);
+            ApplicationLoader.applicationContext.getContentResolver().update(uri, values, null, null);
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+    }
+
+    private static void deleteMediaUri(Uri uri) {
+        if (uri == null) {
+            return;
+        }
+        try {
+            ApplicationLoader.applicationContext.getContentResolver().delete(uri, null, null);
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+    }
+
+    private static String fixExtension(String extension) {
+        if (TextUtils.isEmpty(extension)) {
+            return null;
+        }
+        extension = extension.trim().toLowerCase(Locale.ROOT);
+        if (extension.indexOf('/') >= 0 || extension.indexOf('\\') >= 0) {
+            return null;
+        }
+        return extension;
+    }
+
     private static Uri saveFileInternal(int type, File sourceFile, String filename) {
         try {
             int selectedType = type;
             ContentValues contentValues = new ContentValues();
-            String extension = FileLoader.getFileExtension(sourceFile);
+            String extension = fixExtension(FileLoader.getFileExtension(sourceFile));
             String mimeType = null;
             if (extension != null) {
                 mimeType = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension);
@@ -6196,6 +6263,10 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                 }
             }
             if (selectedType == 0) {
+                if (TextUtils.isEmpty(mimeType) || !mimeType.startsWith("image/")) {
+                    mimeType = "image/jpeg";
+                    extension = "jpg";
+                }
                 if (filename == null) {
                     filename = AndroidUtilities.generateFileName(0, extension);
                 }
@@ -6205,6 +6276,10 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                 contentValues.put(MediaStore.Images.Media.DISPLAY_NAME, filename);
                 contentValues.put(MediaStore.Images.Media.MIME_TYPE, mimeType);
             } else if (selectedType == 1) {
+                if (TextUtils.isEmpty(mimeType) || !mimeType.startsWith("video/")) {
+                    mimeType = "video/mp4";
+                    extension = "mp4";
+                }
                 if (filename == null) {
                     filename = AndroidUtilities.generateFileName(1, extension);
                 }
@@ -6213,6 +6288,9 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                 uriToInsert = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
                 contentValues.put(MediaStore.Video.Media.DISPLAY_NAME, filename);
             } else if (selectedType == 2) {
+                if (TextUtils.isEmpty(mimeType)) {
+                    mimeType = "application/octet-stream";
+                }
                 if (filename == null) {
                     filename = sourceFile.getName();
                 }
@@ -6221,6 +6299,9 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                 uriToInsert = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
                 contentValues.put(MediaStore.Downloads.DISPLAY_NAME, filename);
             } else {
+                if (TextUtils.isEmpty(mimeType) || !mimeType.startsWith("audio/")) {
+                    mimeType = "audio/mpeg";
+                }
                 if (filename == null) {
                     filename = sourceFile.getName();
                 }
@@ -6231,13 +6312,23 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             }
 
             contentValues.put(MediaStore.MediaColumns.MIME_TYPE, mimeType);
+            contentValues.put(MediaStore.MediaColumns.IS_PENDING, 1);
 
             Uri dstUri = ApplicationLoader.applicationContext.getContentResolver().insert(uriToInsert, contentValues);
             if (dstUri != null) {
-                FileInputStream fileInputStream = new FileInputStream(sourceFile);
-                OutputStream outputStream = ApplicationLoader.applicationContext.getContentResolver().openOutputStream(dstUri);
-                AndroidUtilities.copyFile(fileInputStream, outputStream);
-                fileInputStream.close();
+                boolean copied = false;
+                try (FileInputStream fileInputStream = new FileInputStream(sourceFile);
+                     OutputStream outputStream = ApplicationLoader.applicationContext.getContentResolver().openOutputStream(dstUri, "w")) {
+                    if (outputStream != null) {
+                        AndroidUtilities.copyFile(fileInputStream, outputStream);
+                        copied = true;
+                    }
+                }
+                if (!copied) {
+                    deleteMediaUri(dstUri);
+                    return null;
+                }
+                finishPendingMediaUri(dstUri);
             }
             return dstUri;
         } catch (Exception e) {

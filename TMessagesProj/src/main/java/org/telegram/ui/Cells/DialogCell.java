@@ -485,6 +485,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     private float cornerProgress;
     private long lastUpdateTime;
     private float onlineProgress;
+    private boolean cachedIsOnline;
+    private int cachedColorOnline;
     private float chatCallProgress;
     private float innerProgress;
     private int progressStage;
@@ -662,7 +664,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     private int countWidthOld;
     private int countLeftOld;
     private boolean countAnimationIncrement;
-    private BoolAnimator animatorPollVotesMentionVisible = new BoolAnimator(this, CubicBezierInterpolator.EASE_OUT_QUINT, 320);
+    private BoolAnimator animatorPollVotesMentionVisible;
     private ValueAnimator countAnimator;
     private ValueAnimator reactionsMentionsAnimator;
     private float countChangeProgress = 1f;
@@ -862,11 +864,21 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 user = newUser;
             }
         }
-        boolean isOnline = isOnline();
-        onlineProgress = isOnline ? 1.0f : 0.0f;
+        computeOnlineColor();
+        onlineProgress = cachedIsOnline ? 1.0f : 0.0f;
+    }
+
+    private void computeOnlineColor() {
+        final int currentTime = ConnectionsManager.getInstance(currentAccount).getCurrentTime();
+        cachedIsOnline = isOnline(currentTime);
+        cachedColorOnline = Theme.getColor(Theme.key_chats_onlineCircle, resourcesProvider);
     }
 
     private boolean isOnline() {
+        return isOnline(ConnectionsManager.getInstance(currentAccount).getCurrentTime());
+    }
+
+    private boolean isOnline(int currentTime) {
         if (isForumCell()) {
             return false;
         }
@@ -881,7 +893,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 return true;
             }
         }
-        if (user.status != null && user.status.expires > ConnectionsManager.getInstance(currentAccount).getCurrentTime()) {
+        if (user.status != null && user.status.expires > currentTime) {
             return true;
         }
         return false;
@@ -3426,7 +3438,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 boolean continueUpdate = false;
                 if (user != null && !MessagesController.isSupportUser(user) && !user.bot && (mask & MessagesController.UPDATE_MASK_STATUS) != 0) {
                     user = MessagesController.getInstance(currentAccount).getUser(user.id);
-                    if (wasDrawnOnline != isOnline()) {
+                    computeOnlineColor();
+                    if (wasDrawnOnline != cachedIsOnline) {
                         invalidate = true;
                     }
                 }
@@ -3740,7 +3753,12 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 countAnimator.start();
             }
 
-            animatorPollVotesMentionVisible.setValue(pollVotesMentionCount != 0, animated);
+            if (pollVotesMentionCount != 0 || animatorPollVotesMentionVisible != null) {
+                if (animatorPollVotesMentionVisible == null) {
+                    animatorPollVotesMentionVisible = new BoolAnimator(this, CubicBezierInterpolator.EASE_OUT_QUINT, 320);
+                }
+                animatorPollVotesMentionVisible.setValue(pollVotesMentionCount != 0, animated);
+            }
             boolean newHasReactionsMentions = reactionMentionCount != 0;
             if (animated && (newHasReactionsMentions != oldHasReactionsMentions)) {
                 if (reactionsMentionsAnimator != null) {
@@ -4388,7 +4406,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                             canvas.translate(statusDrawableLeft, top + (dp(18) - statusDrawable.getIntrinsicHeight()) / 2f);
                         }
                         statusDrawable.draw(canvas);
-                        invalidate();
+                        needInvalidate = true;
                         canvas.restore();
                     }
                 }
@@ -4626,7 +4644,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 setDrawableBounds(Theme.dialogs_reorderDrawable, pinLeft, pinTop);
                 Theme.dialogs_reorderDrawable.draw(canvas);
             }
-            final float pollVotesMentionsVisibility = animatorPollVotesMentionVisible.getFloatValue();
+            final float pollVotesMentionsVisibility = animatorPollVotesMentionVisible != null ? animatorPollVotesMentionVisible.getFloatValue() : 0;
             if (drawError) {
                 Theme.dialogs_errorDrawable.setAlpha((int) ((1.0f - reorderIconProgress) * 255));
                 rect.set(errorLeft, errorTop, errorLeft + dp(BADGE_SIZE), errorTop + dp(BADGE_SIZE));
@@ -4775,7 +4793,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                         thumbSpoiler.setColor(ColorUtils.setAlphaComponent(sColor, (int) (Color.alpha(sColor) * 0.325f)));
                         thumbSpoiler.setBounds((int) thumbImage[i].getImageX(), (int) thumbImage[i].getImageY(), (int) thumbImage[i].getImageX2(), (int) thumbImage[i].getImageY2());
                         thumbSpoiler.draw(canvas);
-                        invalidate();
+                        needInvalidate = true;
 
                         canvas.restore();
                     }
@@ -5132,7 +5150,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             return false;
         }
         if (isDialogCell && currentDialogFolderId == 0 && !stars) {
-            showTtl = ttlPeriod > 0 && !isOnline() && !hasCall && !storyParams.drawnLive;
+            showTtl = ttlPeriod > 0 && !cachedIsOnline && !hasCall && !storyParams.drawnLive;
             if (rightFragmentOpenedProgress != 1f && (showTtl || ttlProgress > 0)) {
                 if (timerDrawable == null || (timerDrawable.getTime() != ttlPeriod && ttlPeriod > 0)) {
                     timerDrawable = TimerDrawable.getTtlIconForDialogs(ttlPeriod);
@@ -5186,7 +5204,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 canvas.restore();
             }
             if (user != null && !MessagesController.isSupportUser(user) && !user.bot) {
-                boolean isOnline = isOnline();
+                boolean isOnline = cachedIsOnline;
                 wasDrawnOnline = isOnline;
                 if (isOnline || onlineProgress != 0) {
                     int top = (int) (storyParams.originalAvatarRect.bottom - dp(useForceThreeLines || SharedConfig.useThreeLinesLayout ? 6 : 8));
@@ -5199,7 +5217,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
 
                     Theme.dialogs_onlineCirclePaint.setColor(Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider));
                     canvas.drawCircle(left, top, dp(7) * onlineProgress, Theme.dialogs_onlineCirclePaint);
-                    Theme.dialogs_onlineCirclePaint.setColor(Theme.getColor(Theme.key_chats_onlineCircle, resourcesProvider));
+                    Theme.dialogs_onlineCirclePaint.setColor(cachedColorOnline);
                     canvas.drawCircle(left, top, dp(5) * onlineProgress, Theme.dialogs_onlineCirclePaint);
                     if (isOnline) {
                         if (onlineProgress < 1.0f) {
@@ -6425,8 +6443,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             } else {
                 if (System.currentTimeMillis() - startWaitingTime > 100) {
                     waitngNewMessageFroTypingAnimation = false;
+                    invalidate();
                 }
-                invalidate();
             }
         }
     }

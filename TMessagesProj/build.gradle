@@ -47,6 +47,7 @@ configurations.all {
 dependencies {
     testImplementation 'junit:junit:4.13.2'
     implementation 'androidx.core:core:1.16.0'
+    implementation 'androidx.vectordrawable:vectordrawable:1.1.0'
     // Used directly (MutableIntList etc.). Since AGP 9 the compile classpath is no longer aligned
     // with the runtime one, so the version that ships in the APK has to be declared here.
     implementation 'androidx.collection:collection:1.4.2'

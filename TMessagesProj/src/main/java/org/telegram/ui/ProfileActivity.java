@@ -12183,6 +12183,16 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             musicView.invalidate();
             balanceView.invalidate();
         }
+        if (listView != null && infoStartRow >= 0 && infoEndRow >= infoStartRow) {
+            if (listView.forcedSections == null) {
+                listView.forcedSections = new ArrayList<>();
+            } else {
+                listView.forcedSections.clear();
+            }
+            listView.forcedSections.add(AndroidUtilities.pack(infoStartRow, infoEndRow));
+        } else if (listView != null && listView.forcedSections != null) {
+            listView.forcedSections.clear();
+        }
     }
 
     private Drawable getScamDrawable(int type) {
@@ -13239,6 +13249,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     }
                     if (isTopic && ChatObject.canDeleteTopic(currentAccount, chat, topicId)) {
                         otherItem.addSubItem(delete_topic, R.drawable.msg_delete, LocaleController.getPluralString("DeleteTopics", 1));
+                    }
+                    if (chatInfo != null && chatInfo.linked_chat_id != 0) {
+                        otherItem.addSubItem(view_discussion, R.drawable.msg_channel, LocaleController.getString(R.string.OpenChannel2));
+                        channelAction = true;
                     }
                     if (topicId == 0) {
                         otherItem.addSubItem(add_shortcut, R.drawable.msg_home, LocaleController.getString(R.string.AddShortcut));

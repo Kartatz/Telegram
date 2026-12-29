@@ -297,7 +297,7 @@ public class AndroidUtilities {
     public static boolean incorrectDisplaySizeFix;
     public static Integer photoSize = null, highQualityPhotoSize = null;
     public static DisplayMetrics displayMetrics = new DisplayMetrics();
-    public static int leftBaseline;
+    public static int leftBaseline = 72;
     public static boolean usingHardwareInput;
     public static boolean isInMultiwindow;
 
@@ -391,7 +391,6 @@ public class AndroidUtilities {
     }
 
     static {
-        leftBaseline = isTablet() ? 80 : 72;
         checkDisplaySize(ApplicationLoader.applicationContext, null);
     }
 
@@ -3040,6 +3039,7 @@ public class AndroidUtilities {
     public static boolean isTabletInternal() {
         if (isTablet == null) {
             isTablet = isTabletForce();
+            leftBaseline = isTablet ? 80 : 72;
         }
         return isTablet;
     }
@@ -4344,12 +4344,9 @@ public class AndroidUtilities {
                     return true;
                 }
                 realMimeType = myMime.getMimeTypeFromExtension(ext.toLowerCase());
-                if (realMimeType == null) {
-                    realMimeType = mimeType;
-                    if (realMimeType == null || realMimeType.length() == 0) {
-                        realMimeType = null;
-                    }
-                }
+            }
+            if (realMimeType == null && !TextUtils.isEmpty(mimeType)) {
+                realMimeType = mimeType;
             }
             if (realMimeType != null && realMimeType.equals("application/vnd.android.package-archive")) {
                 if (restrict) return true;

@@ -59,7 +59,10 @@ public class FingerprintController {
         KeyPairGenerator generator = getKeyPairGenerator();
         if (generator != null) {
             try {
-                Locale realLocale = Locale.getDefault();
+                Locale realLocale = LocaleController.getInstance().getCurrentLocale();
+                if (realLocale == null) {
+                    realLocale = Locale.getDefault();
+                }
                 // A workaround for AndroidKeyStore bug in RTL languages
                 setLocale(Locale.ENGLISH);
 
@@ -89,7 +92,7 @@ public class FingerprintController {
         KeyStore keyStore = getKeyStore();
         try {
             keyStore.deleteEntry(KEY_ALIAS);
-        } catch (KeyStoreException e) {
+        } catch (Throwable e) {
             FileLog.e(e);
         }
         hasChangedFingerprints = null;
@@ -111,7 +114,7 @@ public class FingerprintController {
     public static boolean isKeyReady() {
         try {
             return getKeyStore().containsAlias(KEY_ALIAS);
-        } catch (KeyStoreException e) {
+        } catch (Throwable e) {
             FileLog.e(e);
         }
         return false;

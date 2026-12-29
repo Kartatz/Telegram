@@ -2154,11 +2154,12 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                         int id;
                         TLRPC.Chat chat = currentChat;
                         if (currentMessageObject.messageOwner.fwd_from != null) {
-                            if (chat == null && (currentMessageObject.messageOwner.fwd_from.flags & 16) != 0) {
+                            if (currentForwardChannel != null && currentForwardChannel.id == currentChat.id) {
+                                id = currentMessageObject.messageOwner.fwd_from.channel_post;
+                            } else if ((currentMessageObject.messageOwner.fwd_from.flags & 16) != 0) {
                                 id = currentMessageObject.messageOwner.fwd_from.saved_from_msg_id;
                             } else {
-                                id = currentMessageObject.messageOwner.fwd_from.channel_post;
-                                chat = currentForwardChannel;
+                                id = 0;
                             }
                         } else {
                             id = 0;
@@ -4409,7 +4410,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         disallowLongPress = false;
         lastTouchX = getEventX(event);
         lastTouchY = getEventY(event);
-        backgroundDrawable.setTouchCoords(lastTouchX, lastTouchY);
+        backgroundDrawable.setTouchCoords(getLeft() + lastTouchX, getTop() + lastTouchY);
 
         boolean result = checkSpoilersMotionEvent(event, 0);
 
@@ -4688,11 +4689,12 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                                 int id;
                                 TLRPC.Chat chat = currentChat;
                                 if (currentMessageObject.messageOwner.fwd_from != null) {
-                                    if ((currentMessageObject.messageOwner.fwd_from.flags & 16) != 0) {
+                                    if (currentForwardChannel != null && currentForwardChannel.id == currentChat.id) {
+                                        id = currentMessageObject.messageOwner.fwd_from.channel_post;
+                                    } else if ((currentMessageObject.messageOwner.fwd_from.flags & 16) != 0) {
                                         id = currentMessageObject.messageOwner.fwd_from.saved_from_msg_id;
                                     } else {
-                                        id = currentMessageObject.messageOwner.fwd_from.channel_post;
-                                        chat = currentForwardChannel;
+                                        id = 0;
                                     }
                                 } else {
                                     id = 0;
@@ -19760,7 +19762,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     boostCounterLayoutSelector.draw(canvas);
                 }
 
-                adminLayoutRect.set(ax - dp(6), ay - dp(1), ax2, ay + dp(15));
+                adminLayoutRect.set(ax - dp(6), ay, ax2, ay + dp(17.5f));
                 adminLayoutRect.inset(dp(-4), dp(-4));
                 final float scale = adminLayoutBounce == null ? 1.0f : adminLayoutBounce.getScale(.05f);
                 canvas.scale(scale, scale, adminLayoutRect.centerX(), adminLayoutRect.centerY());
@@ -19769,7 +19771,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     Theme.chat_adminPaint.setAlpha((int) (Color.alpha(color) * transitionParams.animateChangeProgress));
                 }
                 if (adminLayoutIsAdmin) {
-                    AndroidUtilities.rectTmp.set(-dp(6), -dp(1), ax2 - ax, dp(15));
+                    AndroidUtilities.rectTmp.set(-dp(6), 0, ax2 - ax, dp(17.5f));
                     if (boostCounterSpan != null) {
                         if (boostCounterSpan.isRtl) {
                             AndroidUtilities.rectTmp.left += boostCounterSpan.getWidth();
@@ -20626,7 +20628,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     public void setLastTouchCoords(float x, float y) {
         lastTouchX = x;
         lastTouchY = y;
-        backgroundDrawable.setTouchCoords(lastTouchX + getTranslationX(), lastTouchY);
+        backgroundDrawable.setTouchCoords(getLeft() + lastTouchX + getTranslationX(), getTop() + lastTouchY);
     }
 
     public MessageBackgroundDrawable getBackgroundDrawable() {

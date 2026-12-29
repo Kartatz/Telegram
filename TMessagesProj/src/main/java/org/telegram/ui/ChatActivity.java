@@ -540,6 +540,11 @@ public class ChatActivity extends BaseFragment implements
     private ChatActivitySideControlsButtonsLayout sideControlsButtonsLayout;
     private boolean pagedownButtonShowedByScroll;
     private int reactionsMentionCount;
+    // Reactions already taken off the badge by a tap on it, so the cell doesn't count them again.
+    private final HashSet<Integer> reactionsCountedByTap = new HashSet<>();
+    // Bumped whenever the reactions count is replaced, so a lookup started before that is ignored.
+    private int reactionsTapGeneration;
+    private boolean reactionsTapPending;
     private int pollVotesMentionCount;
     public Bulletin messageSeenPrivacyBulletin;
     TextView webBotTitle;
@@ -5216,7 +5221,7 @@ public class ChatActivity extends BaseFragment implements
                         if (Math.abs(dx) >= AndroidUtilities.dp(50)) {
                             if (!wasTrackingVibrate) {
                                 try {
-                                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                                 } catch (Exception ignore) {}
                                 wasTrackingVibrate = true;
                             }
@@ -5951,14 +5956,14 @@ public class ChatActivity extends BaseFragment implements
                                                     height = Math.max(height, (int) innerCell.getY() + innerCell.getMeasuredHeight());
                                                     long touchTime = drawable.getLastTouchTime();
                                                     if (touchTime > time) {
-                                                        touchX = drawable.getTouchX() + innerCell.getX();
-                                                        touchY = drawable.getTouchY() + innerCell.getY();
+                                                        touchX = drawable.getTouchX();
+                                                        touchY = drawable.getTouchY();
                                                         time = touchTime;
                                                     }
                                                 }
                                             }
                                         }
-                                        backgroundDrawable.setTouchCoordsOverride(touchX, touchY - y);
+                                        backgroundDrawable.setTouchCoordsOverride(touchX, touchY);
                                         height -= y;
                                     }
                                     canvas.clipRect(0, y, getMeasuredWidth(), y + height);
@@ -9117,7 +9122,7 @@ public class ChatActivity extends BaseFragment implements
             }
         }
 
-        if (getDialogId() == getUserConfig().getClientUserId()) {
+        if (getDialogId() == getUserConfig().getClientUserId() && getUserConfig().isPremium()) {
             actionBarSearchTags = new SearchTagsList(context, ChatActivity.this, currentAccount, getSavedDialogId(), themeDelegate) {
                 @Override
                 protected boolean setFilter(ReactionsLayoutInBubble.VisibleReaction reaction) {
@@ -10762,6 +10767,7 @@ public class ChatActivity extends BaseFragment implements
             }
 
             reactionsMentionCount = topic != null ? topic.unread_reactions_count : 0;
+            resetReactionsTapState();
             pollVotesMentionCount = topic != null ? topic.unread_poll_votes_count : 0;
             updateReactionsMentionButton(false);
             updatePollVotesMentionButton(false);
@@ -10866,6 +10872,7 @@ public class ChatActivity extends BaseFragment implements
             applyDraftMaybe(true, true);
 
             reactionsMentionCount = topic != null ? topic.unread_reactions_count : 0;
+            resetReactionsTapState();
             pollVotesMentionCount = topic != null ? topic.unread_poll_votes_count : 0;
             updateReactionsMentionButton(false);
             updatePollVotesMentionButton(false);
@@ -16995,7 +17002,9 @@ public class ChatActivity extends BaseFragment implements
                     updatePollVotesMentionButton(true);
                 }
                 if (messageObject != null && fragmentOpened && openAnimationEnded && (chatListItemAnimator == null || !chatListItemAnimator.isRunning()) && messageCell.checkUnreadReactions(clipTop, chatListView.getMeasuredHeight() - blurredViewBottomOffset)) {
-                    reactionsMentionCount--;
+                    if (!reactionsCountedByTap.remove(messageObject.getId())) {
+                        reactionsMentionCount--;
+                    }
                     getMessagesStorage().markMessageReactionsAsRead(getDialogId(), getTopicId(), messageObject.getId());
                     if (reactionsMentionCount <= 0) {
                         getMessagesController().markReactionsAsRead(dialog_id, getTopicId());
@@ -17029,7 +17038,9 @@ public class ChatActivity extends BaseFragment implements
                 }
                 hasTopicSeparator = cell.topicSeparator != null;
                 if (messageObject != null && fragmentOpened && openAnimationEnded && (chatListItemAnimator == null || !chatListItemAnimator.isRunning()) && cell.checkUnreadReactions(clipTop, chatListView.getMeasuredHeight() - blurredViewBottomOffset)) {
-                    reactionsMentionCount--;
+                    if (!reactionsCountedByTap.remove(messageObject.getId())) {
+                        reactionsMentionCount--;
+                    }
                     getMessagesStorage().markMessageReactionsAsRead(getDialogId(), getTopicId(), messageObject.getId());
                     if (reactionsMentionCount <= 0) {
                         getMessagesController().markReactionsAsRead(dialog_id, getTopicId());
@@ -18043,6 +18054,16 @@ public class ChatActivity extends BaseFragment implements
     public static final boolean SCROLL_DEBUG_DELAY = false;
     private boolean pinnedProgressIsShowing;
     Runnable updatePinnedProgressRunnable;
+
+    public int getSharedMediaJumpLoadIndex(int account, long targetDialogId, long sourceDialogId, long topicId) {
+        if (isFinishing() || isRemovingFromStack() || isInPreviewMode() || isReport()
+                || currentAccount != account || dialog_id != targetDialogId || chatMode != MODE_DEFAULT
+                || getTopicId() != topicId || isThreadChat() != (topicId != 0)
+                || chatAdapter == null || chatAdapter.isFiltered || waitingForGetDifference) {
+            return -1;
+        }
+        return sourceDialogId == dialog_id ? 0 : sourceDialogId == mergeDialogId && mergeDialogId != 0 && topicId == 0 ? 1 : -1;
+    }
 
     public void scrollToMessageId(int id, int fromMessageId, boolean select, int loadIndex, boolean forceScroll, int forcePinnedMessageId) {
         scrollToMessageId(id, fromMessageId, select, loadIndex, forceScroll, forcePinnedMessageId, null, null);
@@ -21002,18 +21023,7 @@ public class ChatActivity extends BaseFragment implements
 //                path = AndroidUtilities.getPath(photoInfo.uri);
                 if (path == null) {
                     try {
-                        final File file = AndroidUtilities.generatePicturePath(isSecretChat, "");
-                        InputStream in = ApplicationLoader.applicationContext.getContentResolver().openInputStream(photoInfo.uri);
-                        FileOutputStream fos = new FileOutputStream(file);
-                        byte[] buffer = new byte[8 * 1024];
-                        int lengthRead;
-                        while ((lengthRead = in.read(buffer)) > 0) {
-                            fos.write(buffer, 0, lengthRead);
-                            fos.flush();
-                        }
-                        in.close();
-                        fos.close();
-                        path = file.getAbsolutePath();
+                        path = MediaController.copyFileToCache(photoInfo.uri, "jpg");
                     } catch (Exception e) {
                         FileLog.e(e);
                         continue;
@@ -21088,6 +21098,9 @@ public class ChatActivity extends BaseFragment implements
                 SendMessagesHelper.SendingMediaInfo info = new SendMessagesHelper.SendingMediaInfo();
                 if (!entry.isVideo && entry.imagePath != null) {
                     info.path = entry.imagePath;
+                    if (entry.isHighQuality()) {
+                        info.originalPhotoEntry = entry.clone();
+                    }
                 } else if (entry.path != null) {
                     info.path = entry.path;
                 }
@@ -21104,7 +21117,7 @@ public class ChatActivity extends BaseFragment implements
                 info.ttl = entry.ttl;
                 info.videoEditedInfo = entry.editedInfo;
                 info.canDeleteAfter = entry.canDeleteAfter;
-                info.highQuality = entry.isHighQuality();
+                info.highQuality = entry.editedInfo == null && entry.isHighQuality();
                 photos.add(info);
                 entry.reset();
             }
@@ -25576,6 +25589,7 @@ public class ChatActivity extends BaseFragment implements
             long topicId = (long) args[1];
             if (dialogId == dialog_id && ((!isTopic && (!ChatObject.isMonoForum(currentChat) || getTopicId() == 0)) || topicId == getTopicId())) {
                 reactionsMentionCount = (int) args[2];
+                resetReactionsTapState();
                 ArrayList<Integer> messages = null;
                 if (args[2] != null) {
                     messages = (ArrayList<Integer>) args[3];
@@ -29094,6 +29108,19 @@ public class ChatActivity extends BaseFragment implements
         }
     }
 
+    private void updateChatListViewSuppression(boolean requestLayoutOnResume) {
+        if (chatListView == null || chatListView.isComputingLayout()) {
+            return;
+        }
+        final boolean freezeChatList = visibleDialog != null && visibleDialog.isShowing() || getLastSheet() != null;
+        if (chatListView.isLayoutSuppressed() != freezeChatList) {
+            chatListView.suppressLayout(freezeChatList);
+            if (!freezeChatList && requestLayoutOnResume) {
+                chatListView.requestLayout();
+            }
+        }
+    }
+
     @Override
     protected void onDialogDismiss(Dialog dialog) {
         if (closeChatDialog != null && dialog == closeChatDialog) {
@@ -29106,6 +29133,7 @@ public class ChatActivity extends BaseFragment implements
                 finishFragment();
             }
         }
+        AndroidUtilities.runOnUIThread(() -> updateChatListViewSuppression(true));
     }
 
     @Override
@@ -34067,11 +34095,12 @@ public class ChatActivity extends BaseFragment implements
                 popupX += location[0];
             }
             int totalHeight = contentView.getHeight();
+            totalHeight -= windowInsetsStateHolder.getCurrentNavigationBarInset();
             int height = scrimPopupContainerLayout.getMeasuredHeight() + AndroidUtilities.dp(48);
-            int keyboardHeight = contentView.measureKeyboardHeight();
+            /*int keyboardHeight = contentView.measureKeyboardHeight();
             if (keyboardHeight > AndroidUtilities.dp(20)) {
                 totalHeight += keyboardHeight;
-            }
+            }*/
             int popupY;
             int minY = (int) (chatListView.getY() + dp(24));
             int maxY = totalHeight - height - dp(8);
@@ -36467,6 +36496,9 @@ public class ChatActivity extends BaseFragment implements
             return false;
         } else if (scrimPopupWindow != null) {
             if (invoked) closeMenu();
+            return false;
+        } else if (chatActivityEnterView != null && chatActivityEnterView.isRecordLocked() && chatActivityEnterView.isPopupShowing() && chatActivityEnterView.canHidePopupByBackButton()) {
+            if (invoked) chatActivityEnterView.hidePopup(true);
             return false;
         } else if (checkRecordLocked(invoked, false)) {
             return false;
@@ -46365,6 +46397,9 @@ public class ChatActivity extends BaseFragment implements
         TLRPC.TL_payments_getBankCardData req = new TLRPC.TL_payments_getBankCardData();
         req.number = card;
         int reqId = getConnectionsManager().sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
+            if (getContext() == null) {
+                return;
+            }
             progress.end();
 
             final ItemOptions options = ItemOptions.makeOptions(ChatActivity.this, cell, true);
@@ -46400,6 +46435,9 @@ public class ChatActivity extends BaseFragment implements
         final Browser.Progress progress = makeProgressForLink(cell, link);
         TLObject cachedObject = getMessagesController().getUserOrChat(username);
         Utilities.Callback2<TLObject, Boolean> open = (obj, selling) -> {
+            if (getContext() == null) {
+                return;
+            }
             progress.end();
 
             boolean isUser = false, isGroup = false, isChannel = false;
@@ -46524,6 +46562,9 @@ public class ChatActivity extends BaseFragment implements
         final Browser.Progress progress = makeProgressForLink(cell, link);
         final TLRPC.TL_contact contact = getContactsController().contactsByPhone.get(PhoneFormat.stripExceptNumbers(phone));
         Utilities.Callback<TLRPC.User> open = user -> {
+            if (getContext() == null) {
+                return;
+            }
             TLRPC.UserFull userInfo = user != null ? getMessagesController().getUserFull(user.id) : null;
 
             final ItemOptions options = ItemOptions.makeOptions(ChatActivity.this, cell, true);
@@ -48490,6 +48531,12 @@ public class ChatActivity extends BaseFragment implements
         }
     }
 
+    private void resetReactionsTapState() {
+        reactionsTapGeneration++;
+        reactionsTapPending = false;
+        reactionsCountedByTap.clear();
+    }
+
     private void onSideControlButtonOnClick(int buttonId, View v) {
         if (buttonId == ChatActivitySideControlsButtonsLayout.BUTTON_PAGE_DOWN) {
             onPageDownClicked();
@@ -48497,12 +48544,32 @@ public class ChatActivity extends BaseFragment implements
             loadLastUnreadMention();
         } else if (buttonId == ChatActivitySideControlsButtonsLayout.BUTTON_REACTIONS) {
             wasManualScroll = true;
+            // One lookup at a time: a second tap before the first returns would get the same
+            // message from the server and count it twice.
+            if (reactionsTapPending) {
+                return;
+            }
+            reactionsTapPending = true;
+            final int generation = reactionsTapGeneration;
             getMessagesController().getNextReactionMention(dialog_id, getTopicId(), reactionsMentionCount, (messageId) -> {
+                if (generation != reactionsTapGeneration) {
+                    // The topic changed or the count was replaced meanwhile.
+                    return;
+                }
+                reactionsTapPending = false;
                 if (messageId == 0) {
                     reactionsMentionCount = 0;
                     updateReactionsMentionButton(true);
                     getMessagesController().markReactionsAsRead(dialog_id, getTopicId());
                 } else {
+                    // getNextReactionMention cleared the unread flag in the stored message,
+                    // so the cell may never report it. Count it here instead.
+                    reactionsMentionCount--;
+                    reactionsCountedByTap.add(messageId);
+                    if (reactionsMentionCount <= 0) {
+                        reactionsMentionCount = 0;
+                        getMessagesController().markReactionsAsRead(dialog_id, getTopicId());
+                    }
                     updateReactionsMentionButton(true);
                     scrollToMessageId(messageId, 0, false, 0, true, 0);
                 }
@@ -48622,6 +48689,7 @@ public class ChatActivity extends BaseFragment implements
                     messages.get(i).markReactionsAsRead();
                 }
                 reactionsMentionCount = 0;
+                resetReactionsTapState();
                 updateReactionsMentionButton(true);
                 getMessagesController().markReactionsAsRead(dialog_id, getTopicId());
                 if (scrimPopupWindow != null) {

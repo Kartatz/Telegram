@@ -15,6 +15,8 @@ import static org.telegram.messenger.MessagesController.LOAD_FORWARD;
 import static org.telegram.messenger.MessagesController.LOAD_FROM_UNREAD;
 
 import android.appwidget.AppWidgetManager;
+import android.content.ComponentName;
+import android.content.Context;
 import android.content.SharedPreferences;
 import android.app.ActivityManager;
 import android.content.Context;
@@ -1245,6 +1247,7 @@ public class MessagesStorage extends BaseController {
     }
 
     private void cleanupInternal(boolean deleteFiles) {
+        unsavedWidgetIds = null;
         if (deleteFiles) {
             reset();
         } else {
@@ -3124,7 +3127,7 @@ public class MessagesStorage extends BaseController {
                     for (int a = 0; a < dialogs.size(); a++) {
                         long did = dialogs.keyAt(a);
                         ReadDialog dialog = dialogs.valueAt(a);
-                        if (getMessagesController().isForum(did) || isForum(did, FORUM_TYPE_BOT) || getMessagesController().isMonoForumWithManageRights(did)) {
+                        if (getMessagesController().isForum(did) || getMessagesController().isMonoForumWithManageRights(did)) {
                             getMessagesController().markAllTopicsAsRead(did);
                         }
                         getMessagesController().markDialogAsRead(did, dialog.lastMid, dialog.lastMid, dialog.date, false, 0, dialog.unreadCount, true, 0);
@@ -4774,6 +4777,8 @@ public class MessagesStorage extends BaseController {
                 }
                 Collections.reverse(messages);
 
+                HashSet<Long> loadedUserIds = new HashSet<>(usersToLoad);
+                HashSet<Long> loadedChatIds = new HashSet<>(chatsToLoad);
                 usersToLoad.clear();
                 chatsToLoad.clear();
                 cursor = database.queryFinalized("SELECT uid, sid, date, expire_date, localName, flags FROM story_pushes");
@@ -4781,12 +4786,13 @@ public class MessagesStorage extends BaseController {
                 while (cursor.next()) {
                     long dialogId = cursor.longValue(0);
                     if (dialogId >= 0) {
-                        if (!usersToLoad.contains(dialogId)) {
+                        if (!loadedUserIds.contains(dialogId) && !usersToLoad.contains(dialogId)) {
                             usersToLoad.add(dialogId);
                         }
                     } else {
-                        if (!chatsToLoad.contains(dialogId)) {
-                            chatsToLoad.add(dialogId);
+                        long chatId = -dialogId;
+                        if (!loadedChatIds.contains(chatId) && !chatsToLoad.contains(chatId)) {
+                            chatsToLoad.add(chatId);
                         }
                     }
                     int id = cursor.intValue(1);
@@ -11051,6 +11057,53 @@ public class MessagesStorage extends BaseController {
         updateWidgets(dids);
     }
 
+    // Chats and contacts widgets of this account with no rows in shortcut_widget, e.g. after
+    // the database was deleted on logout or rebuilt. They show the latest chats or top contacts,
+    // but the dids lookup in updateWidgets (which also matches the -1 row) never finds them.
+    // Cached because updateWidgets runs on every new message. Storage queue only.
+    private ArrayList<Integer> unsavedWidgetIds;
+    private int unsavedWidgetIdsEpoch;
+    private static volatile int widgetsEpoch;
+
+    // A widget was added or removed. Called from the widget providers, on the main thread.
+    public static void invalidateUnsavedWidgetIds() {
+        widgetsEpoch++;
+    }
+
+    private ArrayList<Integer> getUnsavedWidgetIds() {
+        int epoch = widgetsEpoch;
+        if (unsavedWidgetIds != null && unsavedWidgetIdsEpoch == epoch) {
+            return unsavedWidgetIds;
+        }
+        ArrayList<Integer> unsaved = new ArrayList<>();
+        SQLiteCursor cursor = null;
+        try {
+            ArrayList<Integer> saved = new ArrayList<>();
+            cursor = database.queryFinalized("SELECT DISTINCT id FROM shortcut_widget");
+            while (cursor.next()) {
+                saved.add(cursor.intValue(0));
+            }
+            SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences("shortcut_widget", Context.MODE_PRIVATE);
+            AppWidgetManager manager = AppWidgetManager.getInstance(ApplicationLoader.applicationContext);
+            for (Class<?> provider : new Class<?>[]{ContactsWidgetProvider.class, ChatsWidgetProvider.class}) {
+                for (int id : manager.getAppWidgetIds(new ComponentName(ApplicationLoader.applicationContext, provider))) {
+                    if (!saved.contains(id) && preferences.getInt("account" + id, -1) == currentAccount && !preferences.getBoolean("deleted" + id, false)) {
+                        unsaved.add(id);
+                    }
+                }
+            }
+        } catch (Exception e) {
+            FileLog.e(e);
+            return unsaved;
+        } finally {
+            if (cursor != null) {
+                cursor.dispose();
+            }
+        }
+        unsavedWidgetIdsEpoch = epoch;
+        return unsavedWidgetIds = unsaved;
+    }
+
     private void updateWidgets(ArrayList<Long> dids) {
         if (dids.isEmpty()) {
             return;
@@ -11065,6 +11118,14 @@ public class MessagesStorage extends BaseController {
                 widgetIds.add(cursor.intValue(0));
             }
             cursor.dispose();
+            for (int id : getUnsavedWidgetIds()) {
+                if (widgetIds == null) {
+                    widgetIds = new ArrayList<>();
+                }
+                if (!widgetIds.contains(id)) {
+                    widgetIds.add(id);
+                }
+            }
             if (widgetIds != null) {
                 ArrayList<Integer> widgetIdsFinal = widgetIds;
                 AndroidUtilities.runOnUIThread(() -> {
@@ -11083,6 +11144,7 @@ public class MessagesStorage extends BaseController {
         storageQueue.postRunnable(() -> {
             try {
                 database.beginTransaction();
+                unsavedWidgetIds = null;
                 database.executeFast("DELETE FROM shortcut_widget WHERE id = " + widgetId).stepThis().dispose();
                 SQLitePreparedStatement state = database.executeFast("REPLACE INTO shortcut_widget VALUES(?, ?, ?)");
                 if (dids.isEmpty()) {
@@ -11112,6 +11174,7 @@ public class MessagesStorage extends BaseController {
     public void clearWidgetDialogs(int widgetId) {
         storageQueue.postRunnable(() -> {
             try {
+                unsavedWidgetIds = null;
                 database.executeFast("DELETE FROM shortcut_widget WHERE id = " + widgetId).stepThis().dispose();
             } catch (Exception e) {
                 checkSQLException(e);
@@ -11929,7 +11992,7 @@ public class MessagesStorage extends BaseController {
             for (int i = 0; i < userIds.size(); ++i) {
                 long userId = userIds.get(i);
                 TLRPC.User user = getMessagesController().getUser(userId);
-                if (user != null) {
+                if (user != null && !(user instanceof TLRPC.TL_userForeign_old2)) {
                     result.add(user);
                     userIds.remove(i);
                     i--;
@@ -12793,7 +12856,7 @@ public class MessagesStorage extends BaseController {
     }
 
     public void updateMessageVerifyFlags(ArrayList<TLRPC.Message> messages) {
-        Utilities.stageQueue.postRunnable(() -> {
+        storageQueue.postRunnable(() -> {
             boolean databaseInTransaction = false;
             SQLitePreparedStatement state = null;
             try {
